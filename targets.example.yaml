@@ -33,7 +33,7 @@ targets:
     label: "Mac mini, macOS 26"
     note: "Keep the screen unlocked during runs (docs/macos-setup.md step 5)."
     grants:                             # optional, macOS: system prompts `desktape.py grant` may answer here
-      - owner: UserNotificationCenter   #   the prompt's owning process, as the system's window list names it
+      - owner: Notification Centre      #   the prompt's owner as the system's window list names it (measured, macOS 26.4)
         text: "would like to access the microphone"   # a text the prompt shows (12+ characters)
         button: Allow
         decision: "owner's yes of <date>, recorded in <where>"   # required: the decision this rests on

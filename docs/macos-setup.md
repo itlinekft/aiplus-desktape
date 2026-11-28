@@ -120,7 +120,7 @@ machine's owner listed in its target profile, with the decision it rests on:
 
 ```yaml
     grants:
-      - owner: UserNotificationCenter
+      - owner: Notification Centre     # as the system's window list names it (macOS 26.4)
         text: "would like to access the microphone"
         button: Allow
         decision: "owner's yes of <date>, recorded in <where>"

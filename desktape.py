@@ -2378,8 +2378,9 @@ def mac_grant(cua, button, dry_run=False, wait=4.0):
             raise NeedsPerson(f"grant {button!r}: the prompt (owner {top.get('app')!r}) names one of the agent's own "
                               "programs; granting it widens the agent's own reach and stays a person's act. "
                               "Nothing was clicked")
-        g = next((g for g in grants if g["owner"] == top.get("app") and norm_prompt(g["text"]) in norm_prompt(said)),
-                 None)
+        owner = norm_prompt(top.get("app")).replace("center", "centre")      # US or British English system names
+        g = next((g for g in grants if norm_prompt(g["owner"]).replace("center", "centre") == owner
+                  and norm_prompt(g["text"]) in norm_prompt(said)), None)
         if g is None:
             continue
         what = {"owner": top.get("app"), "button": g["button"], "decision": g["decision"], "x": round(x), "y": round(y)}
@@ -8120,6 +8121,10 @@ def selftest_booking_panel():
                 assert "lists no grant" in str(e) and not sent_g, e
             TARGET_GRANTS["m@test"] = [mic]
             got = mac_grant(GCua(), "Allow", dry_run=True)
+            prompt["app"] = "Notification Center"            # measured: "Notification Centre", layer 21; US spelling too
+            TARGET_GRANTS["m@test"] = [{**mic, "owner": "Notification Centre"}]
+            assert mac_grant(GCua(), "Allow", dry_run=True)["owner"] == "Notification Center"
+            prompt["app"] = "UserNotificationCenter"; TARGET_GRANTS["m@test"] = [mic]
             assert got["clicked"] is False and not sent_g, (got, sent_g)
             got = mac_grant(GCua(), "allow", wait=1)
             assert got["clicked"] and sent_g == [("click", 1000, 470)], (got, sent_g)

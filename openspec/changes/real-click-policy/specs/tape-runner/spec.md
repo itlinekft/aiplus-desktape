@@ -55,7 +55,7 @@ everything and click nothing.
 
 #### Scenario: the listed microphone prompt
 
-- **WHEN** a Mac's profile lists `{owner: UserNotificationCenter, text: "would like to access the microphone",
+- **WHEN** a Mac's profile lists `{owner: Notification Centre, text: "would like to access the microphone",
   button: Allow, decision: …}` and that prompt is on screen for the engine under test
 - **THEN** `grant --button Allow` clicks Allow once, the prompt goes, and the audit names the decision
 

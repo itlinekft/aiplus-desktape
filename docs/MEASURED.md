@@ -865,8 +865,13 @@ python3 desktape.py grant --target <mac> --button Allow --dry-run
   1920x1080 px for a 1920x1080-point screen at 1x, so OCR points and screen points are the same here. The command
   took 8.8 s end to end (the lock, one SSH OCR run).
 - No prompt was on screen: "no system prompt with that button is on the screen. Nothing was clicked".
-- Not measured yet: a real microphone prompt answered (its owner, its text as OCR reads it, the click closing it),
-  and a 2x (Retina) screen.
+- Not measured yet: the `grant` command answering a real prompt, and a 2x (Retina) screen.
+
+The same evening, on the same Mac, a project testing its own app answered that app's microphone prompt with
+desktape's functions called directly (screen OCR for "Allow", `front-at`, the helper's `click`), before the profile
+had a grant: the prompt's window was owned by **"Notification Centre", layer 21**; the OCR'd prompt text named the
+app and "Microphone"; one helper click at the button's point answered it, and the app's microphone permission became
+allowed. The first grant entry had named `UserNotificationCenter` and would not have matched; corrected.
 
 ## 2026-11-27: where a shared box's time goes, and the controller-side `wait` (`fast-box-use`)
 

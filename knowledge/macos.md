@@ -116,6 +116,10 @@ Measured: 2026-10-25, macOS 26.4, Claude Desktop.
   "which is not the app in front". A real click posted by the helper (`serve`: `click x y left 1`) is accepted and
   answers the prompt; the panel does this by itself for a person's click (`panel-mac-click`). Measured: 2026-11-27,
   macOS 26.4, Cua Driver 0.55.0.
+- The microphone prompt of an app under test ("… would like to access the Microphone", after every install of an
+  unsigned build) is a window of **"Notification Centre" on layer 21** in the system's window list (`front-at`), not of
+  `UserNotificationCenter`. A `grants:` entry names that owner. The helper's real click on its "Allow" answered it
+  and the app's microphone access became allowed. Measured: 2026-11-28, macOS 26.4, Cua Driver 0.55.0.
 
 Measured: 2026-10-25, macOS 26.4, Cua Driver 0.34.1.
 

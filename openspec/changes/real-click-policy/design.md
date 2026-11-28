@@ -67,8 +67,9 @@ kind of prompt, so the route names one kind of prompt:
 
 This is not the signed route of D3/D4, and does not replace it: it covers exactly the prompts the owner listed, for
 the machine whose profile lists them. A prompt nobody listed still needs a person or, later, a devauth
-authorization. Not measured on a Mac yet (task 5.3): the driver's full-resolution desktop picture and the owner
-name a microphone prompt carries are taken from the 2026-11-27 measurements and the reporter's driver message.
+authorization. Measured 2026-11-28 (D5, task 1.2): the microphone prompt's window is owned by "Notification Centre" on layer
+21, not by `UserNotificationCenter` as the driver's refusal suggested; a grant names the owner as the window list
+does. The `grant` command itself answering a real prompt is task 5.3.
 
 ## D4. The devauth side (owned by the devauth repo; blocked on an owner decision there)
 

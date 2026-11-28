@@ -2,7 +2,7 @@
 
 ## 1. Measure
 - [x] 1.1 Helper `front-at <x> <y>` (any layer, owner, bounds); the panel's helper-click audit line carries it (D1, D5) [REQ: a-real-click-on-macos-is-aimed-at-one-window]
-- [ ] 1.2 The owner and layer of a real consent prompt, recorded in `knowledge/macos.md` (D5) [REQ: a-click-on-a-system-prompt-needs-a-devauth-authorization]
+- [x] 1.2 The owner and layer of a real consent prompt (the microphone prompt: "Notification Centre", layer 21, 2026-11-28), recorded in `knowledge/macos.md` (D5) [REQ: a-click-on-a-system-prompt-needs-a-devauth-authorization]
 
 ## 2. Mechanism and policy
 - [x] 2.1 `os: true` click on macOS through the helper, aimed at one window (D1) [REQ: a-real-click-on-macos-is-aimed-at-one-window]
