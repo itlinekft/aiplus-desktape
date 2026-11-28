@@ -38,6 +38,38 @@ Until a devauth grant binding is decided (D4), a real click on a system prompt f
 click)" — the way out that exists. The failure names only the field that stopped it, never the OCR'd text of a
 prompt, since the log may be shared.
 
+## D3b. A grant listed in the target profile (added 2026-11-28)
+
+A family project reported its acoustic test blocked on a macOS microphone prompt after every unsigned engine build,
+and the owner decided on 2026-11-28 (recorded in that project's decision log, AskUserQuestion "Mic Allow": "Yes,
+click it") that on the test Macs desktape clicks the microphone Allow itself during tests. The decision is about one
+kind of prompt, so the route names one kind of prompt:
+
+- The target profile gains `grants:`, a list of `{owner, text, button, decision}`: the prompt's owning process (as
+  the system's window list names it), a text the prompt shows (12 characters or more), the button, and where the
+  owner's decision is recorded. The controller's targets file is the owner's machine-local config, the same place
+  that already says what a target is for (`use:`); nothing of it is in this repository.
+- `desktape.py grant --button <label>` (with `--dry-run`) takes the target's lock, OCRs the whole screen (the
+  driver's desktop picture: a window read does not show a prompt), and for each line that reads exactly the button
+  asks the system's window list what is topmost there. Only a prompt (D3) counts. The OCR'd lines inside that
+  prompt's bounds must contain the grant's text, and its owner must be the grant's owner. Then one real click
+  through the input helper, and a re-read until the prompt's window is gone (4 s), else a failure.
+- **Only on a `use: test` target.** A personal machine's prompts stay a person's (D3a), whatever its profile lists:
+  the requester asked for test machines only, and the owner answered for the Mac mini the same day by making it
+  `use: test` in its profile (`tidy: minimize` stays there).
+- **The agent's own reach stays out**, as devauth advised: a grant whose text, or a prompt whose OCR'd text, names a
+  program the agent runs through (Claude, Cua Driver, desktape, Terminal, iTerm, sshd, ssh-keygen, Python) is
+  refused, the grant when the profile is read, the prompt at the click. macOS attributes a prompt to the responsible
+  program, so an engine started from a terminal asks in the terminal's name and is refused; start it as its own app.
+- The audit line (`tool: grant`) names the owner, the button, the decision and the point, never the prompt's text.
+- An `os: true` step aimed at a prompt's own window is a prompt click too and is refused the same way (the earlier
+  check looked only at a point covered by a prompt).
+
+This is not the signed route of D3/D4, and does not replace it: it covers exactly the prompts the owner listed, for
+the machine whose profile lists them. A prompt nobody listed still needs a person or, later, a devauth
+authorization. Not measured on a Mac yet (task 5.3): the driver's full-resolution desktop picture and the owner
+name a microphone prompt carries are taken from the 2026-11-27 measurements and the reporter's driver message.
+
 ## D4. The devauth side (owned by the devauth repo; blocked on an owner decision there)
 
 The devauth repo answered 2026-11-27: in that repo a macOS TCC consent is written down as the person's act, so a

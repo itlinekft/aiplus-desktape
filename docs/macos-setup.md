@@ -112,6 +112,32 @@ SSH covers every SSH login to the Mac, not only desktape. Measured: with CuaDriv
 session still cannot take a screenshot (`screencapture`: *could not create image from display*), and that
 is correct.
 
+### Prompts of the app under test: `grants:` (optional)
+
+The four permissions above stay a person's. A prompt that the app *under test* raises on a test machine (an
+unsigned build asks for the microphone after every install) can be answered by desktape, but only one the
+machine's owner listed in its target profile, with the decision it rests on:
+
+```yaml
+    grants:
+      - owner: UserNotificationCenter
+        text: "would like to access the microphone"
+        button: Allow
+        decision: "owner's yes of <date>, recorded in <where>"
+```
+
+```bash
+python3 desktape.py grant --target <mac> --button Allow --dry-run   # finds and checks the prompt, clicks nothing
+python3 desktape.py grant --target <mac> --button Allow             # one real click, then checks the prompt is gone
+```
+
+desktape reads the screen, finds a system prompt with that button whose owner and text match an entry, clicks it
+through its input helper and waits until it closes. Only on a `use: test` machine: a personal machine's prompts
+stay a person's, whatever its profile lists. A
+prompt that names Claude, Cua Driver, desktape, Terminal, `sshd` or Python is refused whatever the profile says:
+granting those widens the agent's own reach. macOS asks in the name of the program that started the app, so start
+the app under test as its own app, not from a terminal. The prompt's text is never logged.
+
 ## 4. desktape on the Mac, or against it
 
 Two ways, the same tapes and maps:

@@ -6,6 +6,12 @@ The plugin's versions, newest first ([Keep a Changelog](https://keepachangelog.c
 ## [Unreleased]
 
 ### Added
+- **A listed macOS prompt answered by desktape** (`real-click-policy` D3b): a target profile's `grants:` names a
+  system prompt's owner, a text it shows, its button and the owner's decision behind it; `desktape.py grant
+  --button Allow [--dry-run]` reads the screen, checks a prompt against the entries and answers it with one real
+  click, then checks it closed. A prompt naming the agent's own programs (Claude, Cua Driver, desktape, Terminal,
+  sshd, Python) is refused, and so is any prompt on a `use: personal` machine; the audit names the decision,
+  never the prompt's text. An `os: true` step aimed at a prompt's own window is now refused like a point on one.
 - **Taking a machine on use, not by schedule** (`fast-box-use`): `desktape.py wait --for SEL | --gone SEL |
   --window T [--timeout 30m] [--every 10]` waits on the controller until an element appears or goes, or a window
   opens. It reads on a fresh connection every poll, with no model call. It writes one run folder and one activity

@@ -852,6 +852,22 @@ python3 desktape.py book --target <mac> --for 5m --note "…"      # then the sa
 - The driver's bounds and the system's window list agree in points on this Mac (Claude at 0,30 1920x1050 in both).
 - Not measured here: a real click refused on a system prompt ("needs a person (panel click)"): selftest only.
 
+## 2026-11-28: `grant --dry-run` on a Mac with no prompt on screen (`real-click-policy` D3b)
+
+**Machine:** a Mac mini (macOS 26.4, arm64), Cua Driver 0.55.0, profile `use: test` with one `grants:` entry (the
+microphone prompt), from the Linux controller.
+
+```bash
+python3 desktape.py grant --target <mac> --button Allow --dry-run
+```
+
+- The driver's whole-screen picture (`get_desktop_state`, `max_image_dimension: 0`) came back in 0.23 s at
+  1920x1080 px for a 1920x1080-point screen at 1x, so OCR points and screen points are the same here. The command
+  took 8.8 s end to end (the lock, one SSH OCR run).
+- No prompt was on screen: "no system prompt with that button is on the screen. Nothing was clicked".
+- Not measured yet: a real microphone prompt answered (its owner, its text as OCR reads it, the click closing it),
+  and a 2x (Retina) screen.
+
 ## 2026-11-27: where a shared box's time goes, and the controller-side `wait` (`fast-box-use`)
 
 **Machines:** the controller's lock activity log (Linux), covering four days and every project on two Windows 11

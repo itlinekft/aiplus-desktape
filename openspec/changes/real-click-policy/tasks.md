@@ -13,6 +13,11 @@
 - [ ] 3.1b The authorization check (signature, expiry, nonce, target, owner, text, button), only after 3.2 (D3) [REQ: a-click-on-a-system-prompt-needs-a-devauth-authorization]
 - [ ] 3.2 Agree the statement format with devauth; its binding and tool (D4) — blocked: owner decision in the devauth repo [REQ: a-click-on-a-system-prompt-needs-a-devauth-authorization]
 
+## 5. A grant listed in the target profile (D3b, 2026-11-28)
+- [x] 5.1 Profile `grants:` checked when read; `desktape.py grant --button` with `--dry-run`; the agent's own programs refused; a step aimed at a prompt's own window refused [REQ: a-grant-listed-in-the-target-profile-answers-the-prompt-it-names]
+- [x] 5.2 Selftests, `targets.example.yaml`, `docs/macos-setup.md`, CHANGELOG [REQ: a-grant-listed-in-the-target-profile-answers-the-prompt-it-names]
+- [ ] 5.3 Measured on a Mac: a microphone prompt answered by `grant`, the owner and the OCR mapping in `docs/MEASURED.md` and `knowledge/macos.md` (with the requesting project's next engine build) [REQ: a-grant-listed-in-the-target-profile-answers-the-prompt-it-names]
+
 ## 4. Close
 - [x] 4.1 Selftests, `docs/tape-format.md`, `targets.example.yaml`, CHANGELOG [REQ: the-target-profile-decides-real-input]
 - [x] 4.2a Measured on the Mac: an agent's real click refused without a booking on a personal machine, sent with one (`docs/MEASURED.md`) [REQ: the-target-profile-decides-real-input]

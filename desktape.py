@@ -59,6 +59,7 @@ TARGET_DRIVER = {}    # host string -> a profile's `driver:` version (driver-054
 DRIVER_PINS_READ = [None]   # the targets file's mtime when TARGET_DRIVER was filled
 TARGET_TIDY = {}      # host string -> "minimize" when tidy must close nothing there (tidy-minimize-only D1)
 TARGET_USE = {}       # host string -> "test" | "personal" (real-click-policy D2)
+TARGET_GRANTS = {}    # host string -> [{owner, text, button, decision}] (real-click-policy D3b)
 # agent-efficiency D3: the driver tools that only read; any other call may change the screen
 READ_TOOLS = {"list_windows", "get_window_state", "get_recording_state", "get_desktop_state", "get_screen_size",
               "screenshot"}
@@ -82,9 +83,10 @@ def host_default():
 SSH_OPTS = {}         # host string -> extra ssh/scp options, from the target's profile (an identity file)
 HOMES = {}            # host string -> the target user's home folder, asked once
 TARGET_FIELDS = {"host", "user", "identity", "label", "note", "alert_cmd", "call_deadline", "os", "paired", "driver",
-                 "tidy", "use"}
+                 "tidy", "use", "grants"}
 TIDY_MODES = ("close", "minimize")
 USES = ("test", "personal")        # real-click-policy D2
+GRANT_FIELDS = {"owner", "text", "button", "decision"}     # real-click-policy D3b: all four required
 
 
 def targets_path():
@@ -109,6 +111,7 @@ def load_targets(path=None):
         TARGET_DRIVER.clear()                   # driver-054 D4: a `driver:` line removed from the file is gone too
         TARGET_TIDY.clear()
         TARGET_USE.clear()
+        TARGET_GRANTS.clear()
         DRIVER_PINS_READ[0] = os.path.getmtime(path)
     for name, t in targets.items():
         if not isinstance(t, dict) or not t.get("host"):
@@ -130,9 +133,28 @@ def load_targets(path=None):
         if t.get("use") is not None and t["use"] not in USES:     # real-click-policy D2
             raise ValueError(f"{path}: target {name!r} has use {t['use']!r}; known: {', '.join(USES)}")
         TARGET_USE[ssh_host(t)] = t.get("use") or ("personal" if t.get("tidy") == "minimize" else "test")
+        if t.get("grants") is not None:          # real-click-policy D3b: prompts the owner lets desktape answer
+            TARGET_GRANTS[ssh_host(t)] = check_grants(path, name, t["grants"])
     if doc.get("default") and doc["default"] not in targets:
         raise ValueError(f"{path}: default {doc['default']!r} is not a target; known: {sorted(targets)}")
     return {"default": doc.get("default"), "targets": targets, "path": path}
+
+
+def check_grants(path, name, grants):
+    """real-click-policy D3b: a target's `grants:`, each {owner, text, button, decision}, all non-empty strings. The
+    text must be specific (12 characters or more) and must not name the agent's own programs."""
+    if not isinstance(grants, list) or not grants:
+        raise ValueError(f"{path}: target {name!r} has grants that are not a list of entries")
+    for i, g in enumerate(grants, 1):
+        if not isinstance(g, dict) or set(g) != GRANT_FIELDS or \
+                not all(isinstance(g[k], str) and g[k].strip() for k in GRANT_FIELDS):
+            raise ValueError(f"{path}: target {name!r} grant {i} needs exactly {sorted(GRANT_FIELDS)}, each a text")
+        if len(g["text"].strip()) < 12:
+            raise ValueError(f"{path}: target {name!r} grant {i}: text {g['text']!r} is too short to name one prompt")
+        if agent_own_named(g["text"]):
+            raise ValueError(f"{path}: target {name!r} grant {i}: a prompt that names the agent's own programs "
+                             "widens the agent's own reach; that stays a person's act")
+    return [{k: g[k].strip() for k in GRANT_FIELDS} for g in grants]
 
 
 def ssh_host(t):
@@ -2252,12 +2274,13 @@ def mac_real_click(host, window, x, y, audit=None, label=None, bookings=None, no
     real_click_allowed(host, f"real click at {x:.0f},{y:.0f}", label, bookings, now)
     at = mac_front_at(host, x, y, audit)
     top = at[0] if at else {}
+    if is_prompt(top):
+        raise NeedsPerson(f"real click at {x:.0f},{y:.0f}: the point is on a system prompt (owner {top.get('app')!r}, "
+                          f"layer {top.get('layer')}); it needs a person (panel click) or a grant listed in the "
+                          "target profile (`desktape.py grant`). Nothing was clicked")
     if top.get("window_id") == window.get("window_id") or (top.get("pid") == window.get("pid") and top.get("layer") == 0):
         mac_input(host, "click", round(x), round(y), audit=audit)
         return top
-    if top and top.get("layer", 0) != 0:
-        raise NeedsPerson(f"real click at {x:.0f},{y:.0f}: the point is on a system prompt (owner {top.get('app')!r}, "
-                          f"layer {top.get('layer')}); it needs a person (panel click). Nothing was clicked")
     raise AssertionError(f"real click at {x:.0f},{y:.0f}: the point is on {top.get('app') or 'no window'!r}, not on "
                          f"{window.get('title') or window.get('app_name')!r}. Nothing was clicked")
 
@@ -2271,6 +2294,120 @@ def mac_front_at(host, x, y, audit=None):
         if w.get("app") not in OVERLAY_APPS and float(w.get("alpha", 1)) > 0:
             out.append(w)
     return out
+
+
+def is_prompt(w):
+    """real-click-policy D3: a window a system process draws to ask the person (not on the ordinary layer, or owned by
+    a system prompt agent)."""
+    return bool(w) and (w.get("layer", 0) != 0 or w.get("app") in PROMPT_APPS)
+
+
+AGENT_OWN = ("claude", "cua driver", "cuadriver", "desktape", "terminal", "iterm", "sshd", "ssh-keygen", "python")
+
+
+def agent_own_named(text):
+    """real-click-policy D3b: whether a prompt's text names a program the agent itself runs through; granting one of
+    those widens the agent's own reach, which stays a person's act (devauth's advice, 2026-11-27)."""
+    t = norm_prompt(text)
+    return any(re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", t) for w in AGENT_OWN)
+
+
+def norm_prompt(text):
+    """Prompt text compared loosely: case, curly quotes and runs of spaces do not matter."""
+    t = (text or "").casefold().replace("\u201c", '"').replace("\u201d", '"').replace("\u2018", "'").replace("\u2019", "'")
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def mac_screen_ocr(cua):
+    """real-click-policy D3b: OCR of the whole screen on macOS, `(x, y, text)` per line in screen points (the line's
+    centre). The driver takes the picture (a system prompt is in it; a window read would not show it), Apple Vision
+    reads it on the target, and the picture is deleted there."""
+    cua.call("get_desktop_state", {"max_image_dimension": 0, "session": f"desktape-grant-{os.getpid()}"}, timeout=20)
+    img = next((c for c in cua.last.get("content", []) if c.get("type") == "image"), None)
+    if not img:
+        raise RuntimeError("OCR: the driver returned no screen image")
+    data = base64.b64decode(img["data"])
+    sc = cua.last.get("structuredContent") or {}
+    png_w = int.from_bytes(data[16:20], "big") if data[:8] == b"\x89PNG\r\n\x1a\n" else 0
+    native_w = int(sc.get("screenshot_original_width") or png_w or 1)
+    factor = (native_w / (png_w or native_w)) / (float(sc.get("scale_factor") or 1.0) or 1.0)
+    return [(l["x"] * factor, l["y"] * factor, l["text"]) for l in mac_ocr_png(Target(cua.host), data)]
+
+
+def mac_ocr_png(t, data):
+    """Apple Vision on the target over one PNG: [{text, x, y}] in the picture's pixels, the line's centre."""
+    exe = mac_helper(t, MAC_OCR_SRC)                     # compiled once per source version
+    with tempfile.TemporaryDirectory() as d:
+        shot = os.path.join(d, "ocr-shot.png")
+        open(shot, "wb").write(data)
+        t.put(shot, "desktape/ocr-shot.png")
+    try:
+        r = t.sh(f'"$HOME/{exe}" "$HOME/desktape/ocr-shot.png"')
+    finally:
+        t.sh('rm -f "$HOME/desktape/ocr-shot.png"')        # no screenshot of the desktop is left behind
+    if r.returncode:
+        raise RuntimeError(f"OCR: {r.stderr.strip()[-300:] or 'the Vision helper failed'}")
+    return json.loads(r.stdout or "[]")
+
+
+def mac_grant(cua, button, dry_run=False, wait=4.0):
+    """real-click-policy D3b: answer one system prompt on a Mac with a real click on `button`, only on a `use: test`
+    target and only when a grant in its profile names that prompt's owner, a text it shows and that button. A personal
+    machine's prompts stay a person's (D3a). The prompt's text is never logged or printed (it may name private things)."""
+    host = cua.host
+    if target_use(host) != "test":
+        raise NeedsPerson(f"grant {button!r}: {host} is a personal machine (use: personal); its prompts stay a "
+                          "person's (panel click). Nothing was clicked")
+    grants = [g for g in TARGET_GRANTS.get(host, []) if norm_prompt(g["button"]) == norm_prompt(button)]
+    if not grants:
+        raise AssertionError(f"grant {button!r}: the target profile of {host} lists no grant with that button; the "
+                             "owner's decision goes into its `grants:` first. Nothing was clicked")
+    lines = mac_screen_ocr(cua)
+    seen = []
+    for x, y, text in lines:
+        if norm_prompt(text) != norm_prompt(button):
+            continue
+        at = mac_front_at(host, x, y, cua.audit)
+        top = at[0] if at else {}
+        if not is_prompt(top):
+            continue
+        box = (top.get("x", 0), top.get("y", 0), top.get("x", 0) + top.get("w", 0), top.get("y", 0) + top.get("h", 0))
+        said = " ".join(t for lx, ly, t in lines if box[0] <= lx <= box[2] and box[1] <= ly <= box[3])
+        seen.append(top.get("app"))
+        if agent_own_named(said):
+            raise NeedsPerson(f"grant {button!r}: the prompt (owner {top.get('app')!r}) names one of the agent's own "
+                              "programs; granting it widens the agent's own reach and stays a person's act. "
+                              "Nothing was clicked")
+        g = next((g for g in grants if g["owner"] == top.get("app") and norm_prompt(g["text"]) in norm_prompt(said)),
+                 None)
+        if g is None:
+            continue
+        what = {"owner": top.get("app"), "button": g["button"], "decision": g["decision"], "x": round(x), "y": round(y)}
+        if dry_run:
+            logger.info("grant: dry run, would click %r on a %s prompt at %.0f,%.0f", button, top.get("app"), x, y)
+            return {**what, "clicked": False}
+        t0 = time.time()
+        mac_input(host, "click", round(x), round(y), audit=cua.audit)
+        gone, end = False, time.time() + wait
+        while time.time() < end:
+            time.sleep(0.4)
+            now_top = (mac_front_at(host, x, y, cua.audit) or [{}])[0]
+            if now_top.get("window_id") != top.get("window_id"):
+                gone = True
+                break
+        if cua.audit:
+            cua.audit.write(json.dumps({"ts": round(t0, 3), "tool": "grant", "ok": gone, "args": what,
+                                        "ms": int((time.time() - t0) * 1000)}, ensure_ascii=False) + "\n")
+            cua.audit.flush()
+        logger.info("grant: clicked %r on a %s prompt at %.0f,%.0f (decision %s); prompt gone: %s",
+                    button, top.get("app"), x, y, g["decision"], gone)
+        if not gone:
+            raise AssertionError(f"grant {button!r}: clicked, but the {top.get('app')!r} prompt is still there")
+        return {**what, "clicked": True}
+    raise AssertionError(f"grant {button!r}: " + (f"the prompts with that button on screen (owners {sorted(set(seen))}) "
+                                                  "match no grant in the target profile" if seen else
+                                                  "no system prompt with that button is on the screen")
+                         + ". Nothing was clicked")
 
 
 def mac_front(host, audit=None):
@@ -2298,18 +2435,7 @@ def mac_ocr(cua, win):
     img = next((c for c in cua.last.get("content", []) if c.get("type") == "image"), None)
     if not img:
         raise RuntimeError("OCR: the driver returned no screenshot of the window")
-    exe = mac_helper(t, MAC_OCR_SRC)                     # compiled once per source version
-    with tempfile.TemporaryDirectory() as d:
-        shot = os.path.join(d, "ocr-shot.png")
-        open(shot, "wb").write(base64.b64decode(img["data"]))
-        t.put(shot, "desktape/ocr-shot.png")
-    try:
-        r = t.sh(f'"$HOME/{exe}" "$HOME/desktape/ocr-shot.png"')
-    finally:
-        t.sh('rm -f "$HOME/desktape/ocr-shot.png"')        # no screenshot of the desktop is left behind
-    if r.returncode:
-        raise RuntimeError(f"OCR: {r.stderr.strip()[-300:] or 'the Vision helper failed'}")
-    found = json.loads(r.stdout or "[]")
+    found = mac_ocr_png(t, base64.b64decode(img["data"]))
     b, scale = sc.get("window_bounds") or {"x": 0, "y": 0}, float(sc.get("screenshot_scale") or 1.0)
     found.sort(key=lambda l: (l["y"], l["x"]))
     return [f'{int(b["x"] + l["x"] / scale)},{int(b["y"] + l["y"] / scale)} {l["text"]}' for l in found]
@@ -5745,6 +5871,30 @@ def cmd_tidy(a):
         return 0
 
 
+def cmd_grant(a):
+    """real-click-policy D3b: answer one macOS system prompt that the target profile's `grants:` names."""
+    with box_lock(a.host, f"grant {a.button}", queue=queue_wanted(a)) as lk:
+        run_dir = new_run_dir("grant", "adhoc")
+        cua = Cua(a.host, os.path.join(run_dir, "audit.jsonl"))
+        try:
+            if not cua.mac:
+                print("FAILED: grant answers a macOS system prompt; this target is not a Mac")
+                return 1
+            lk.status(state="running", step=f"grant {a.button}")
+            try:
+                got = mac_grant(cua, a.button, dry_run=a.dry_run)
+            except AssertionError as e:
+                lk.status(state="failed", step=f"grant {a.button}", error=str(e)[:300])
+                print(f"FAILED: {e}\nrun folder: {run_dir}")
+                return 1
+            lk.status(state="ok", step=f"grant {a.button}")
+        finally:
+            cua.close()
+    print(("dry run, not clicked: " if not got["clicked"] else "clicked: ") +
+          f"{got['button']!r} on the {got['owner']!r} prompt at {got['x']},{got['y']} (decision: {got['decision']})")
+    return 0
+
+
 def cmd_lock(a):
     lk = BoxLock(a.host)
     cur, bookings = lk.read(), lk.read_bookings()
@@ -7933,6 +8083,75 @@ def selftest_booking_panel():
         finally:
             globals()["mac_front_at"], globals()["mac_input"] = real_fa, real_mi
             TARGET_USE.clear(); TARGET_TIDY.clear()
+        # real-click-policy D3b: a grant in the target profile answers the one prompt it names, and nothing else
+        mic = {"owner": "UserNotificationCenter", "text": "would like to access the microphone", "button": "Allow",
+               "decision": "owner decision of 2026-11-28"}
+        assert check_grants("t.yaml", "mac", [mic]) == [mic]
+        for bad, why in (([{**mic, "decision": ""}], "exactly"), ([{"owner": "x", "text": "y" * 20, "button": "OK"}], "exactly"),
+                         ([{**mic, "text": "microphone"}], "too short"),
+                         ([{**mic, "text": "Claude would like to access"}], "own reach"), ({}, "not a list")):
+            try:
+                check_grants("t.yaml", "mac", bad); raise AssertionError(f"expected a refusal: {bad}")
+            except ValueError as e:
+                assert why in str(e), (why, e)
+        assert agent_own_named("“Terminal” would like to access the microphone.") and \
+            not agent_own_named("“meeting-engine” would like to access the microphone.")
+        prompt = {"window_id": 99, "pid": 5, "app": "UserNotificationCenter", "layer": 8, "x": 800, "y": 300, "w": 300, "h": 200}
+        screen = {"lines": [(960, 340, "“meeting-engine” would like to access the"), (960, 360, "microphone."),
+                            (1000, 470, "Allow"), (900, 470, "Don’t Allow"), (100, 900, "Allow")], "top": [prompt]}
+        sent_g, real_ocr = [], globals()["mac_screen_ocr"]
+        globals()["mac_screen_ocr"] = lambda cua: screen["lines"]
+        globals()["mac_front_at"] = lambda h, x, y, audit=None: (screen["top"] if 800 <= x <= 1100 and 300 <= y <= 500
+                                                                  else [{"window_id": 7, "app": "Finder", "layer": 0}])
+
+        def g_input(h, *args, **kw):
+            sent_g.append(args)
+            screen["top"] = [{"window_id": 7, "app": "Finder", "layer": 0}]      # the prompt closes on the click
+            return "ok"
+        globals()["mac_input"] = g_input
+
+        class GCua:
+            host, audit = "m@test", io.StringIO()
+        try:
+            TARGET_USE.clear(); TARGET_GRANTS.clear()
+            try:
+                mac_grant(GCua(), "Allow"); raise AssertionError("no grants: nothing may be clicked")
+            except AssertionError as e:
+                assert "lists no grant" in str(e) and not sent_g, e
+            TARGET_GRANTS["m@test"] = [mic]
+            got = mac_grant(GCua(), "Allow", dry_run=True)
+            assert got["clicked"] is False and not sent_g, (got, sent_g)
+            got = mac_grant(GCua(), "allow", wait=1)
+            assert got["clicked"] and sent_g == [("click", 1000, 470)], (got, sent_g)
+            line = [json.loads(l) for l in GCua.audit.getvalue().splitlines() if '"grant"' in l][-1]
+            assert line["ok"] and line["args"]["decision"] == mic["decision"] and "meeting-engine" not in GCua.audit.getvalue()
+            screen["top"] = [prompt]
+            screen["lines"][0] = (960, 340, "“Terminal” would like to access the")
+            try:
+                mac_grant(GCua(), "Allow"); raise AssertionError("the agent's own program: a person's act")
+            except NeedsPerson as e:
+                assert "own reach" in str(e) and len(sent_g) == 1, e
+            screen["lines"][0] = (960, 340, "“meeting-engine” would like to access your")
+            screen["lines"][1] = (960, 360, "contacts.")
+            try:
+                mac_grant(GCua(), "Allow"); raise AssertionError("another prompt: no grant names it")
+            except AssertionError as e:
+                assert "match no grant" in str(e) and len(sent_g) == 1, e
+            TARGET_USE["m@test"] = "personal"
+            screen["lines"][1] = (960, 360, "microphone.")
+            try:
+                mac_grant(GCua(), "Allow"); raise AssertionError("personal: a person's act, even with a grant")
+            except NeedsPerson as e:
+                assert "use: personal" in str(e) and len(sent_g) == 1, e
+            here["top"] = [prompt]                        # a step aimed at the prompt's own window still needs a grant
+            globals()["mac_front_at"] = lambda h, x, y, audit=None: [prompt]
+            try:
+                mac_real_click("m@test2", {"window_id": 99, "pid": 5}, 1000, 470); raise AssertionError("prompt itself")
+            except NeedsPerson as e:
+                assert "desktape.py grant" in str(e) and len(sent_g) == 1, e
+        finally:
+            globals()["mac_front_at"], globals()["mac_input"], globals()["mac_screen_ocr"] = real_fa, real_mi, real_ocr
+            TARGET_USE.clear(); TARGET_GRANTS.clear()
         # panel-control: the input mapping, the lock, the idle release, the token and Origin checks
         assert control_call("click", {"x": 10.4, "y": 20})[:2] == ("click", {"x": 10, "y": 20, "button": "left", "count": 1})
         assert control_call("type", {"text": "árvíztűrő"})[2] is True
@@ -10219,7 +10438,7 @@ def selftest():
     selftest_win_home()
     selftest_panel_audit()
     for cmd in ("run", "look", "act", "lock", "unlock", "targets", "doctor", "status", "tidy", "record", "pair", "unpair",
-                "knowledge", "book", "unbook", "handover", "bookings", "panel", "find"):
+                "knowledge", "book", "unbook", "handover", "bookings", "panel", "find", "grant", "wait"):
         r = subprocess.run([sys.executable, os.path.abspath(__file__), cmd, "--help"], capture_output=True, text=True)
         assert r.returncode == 0, f"{cmd} --help: {r.stderr.strip()[-300:]}"     # a clashing option breaks only at run time
     selftest_find()
@@ -10575,6 +10794,9 @@ def main():
     p.add_argument("--map"); p.add_argument("--timeout", default="30m", help="at most 4h (default 30m)")
     p.add_argument("--every", default=str(WAIT_EVERY), help="seconds between polls (default 10, at least 2)")
     queued.append(p)
+    p = sub.add_parser("grant", help="answer one macOS system prompt the target profile's grants: name (real-click-policy D3b)")
+    p.add_argument("--button", required=True, help="the button to click, as the prompt shows it (e.g. Allow)")
+    p.add_argument("--dry-run", action="store_true", help="find and check the prompt, click nothing"); queued.append(p)
     sub.add_parser("lock", help="who holds the target (box-lock)")
     sub.add_parser("unlock", help="give back this session's lock on the target now")
     sub.add_parser("targets", help="the named targets, with lock and status")
@@ -10658,7 +10880,7 @@ def main():
             ap.error("no target: pass --target NAME or --host user@host, set DESKTAPE_TARGET or DESKTAPE_HOST, "
                      f"or name a default in {targets_path()}")
         return {"run": cmd_run, "look": cmd_look, "act": cmd_act, "lock": cmd_lock, "unlock": cmd_unlock,
-                "status": cmd_status, "tidy": cmd_tidy, "wait": cmd_wait, "record": cmd_record, "book": cmd_book,
+                "status": cmd_status, "tidy": cmd_tidy, "grant": cmd_grant, "wait": cmd_wait, "record": cmd_record, "book": cmd_book,
                 "unbook": cmd_unbook, "handover": cmd_handover, "find": cmd_find}[a.cmd](a)
     except TargetBusy as e:        # box-lock D3: another session drives this target
         print(f"desktape: {e}", file=sys.stderr)
