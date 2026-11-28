@@ -120,6 +120,14 @@ Measured: 2026-10-25, macOS 26.4, Claude Desktop.
   unsigned build) is a window of **"Notification Centre" on layer 21** in the system's window list (`front-at`), not of
   `UserNotificationCenter`. A `grants:` entry names that owner. The helper's real click on its "Allow" answered it
   and the app's microphone access became allowed. Measured: 2026-11-28, macOS 26.4, Cua Driver 0.55.0.
+- On macOS 15.7 with a Hungarian system the same microphone prompt is the older kind: owned by
+  **`UserNotificationCenter`, layer 8**, reading „… szeretne hozzáférni a mikrofonhoz” with „Engedélyezés” /
+  „Nem engedélyezem”, and a full-screen Dock window on layer 20 lies above it in `front-at`, so `grant` takes the Dock
+  for the window at the button and matches nothing. Three helper clicks on „Engedélyezés” and a Return key did not
+  answer it, and no permission was written; killing `UserNotificationCenter` closed the prompt but recorded a *denial*
+  for the app. Not decided yet: whether the Dock window takes the click or the older prompt ignores posted input
+  (a person's own click on the same prompt decides it). A grant entry is per system language: its `text` and `button`
+  as the prompt shows them. Reported: 2026-11-28, MacBook Air, macOS 15.7, by a project testing its own app.
 
 Measured: 2026-10-25, macOS 26.4, Cua Driver 0.34.1.
 

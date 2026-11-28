@@ -126,6 +126,11 @@ machine's owner listed in its target profile, with the decision it rests on:
         decision: "owner's yes of <date>, recorded in <where>"
 ```
 
+An entry is written in the system's language, as the prompt shows it: on a Hungarian Mac the button is
+`Engedélyezés` and the text e.g. `szeretne hozzáférni a mikrofonhoz`, and `--button` names the same word. On macOS
+15 the microphone prompt is owned by `UserNotificationCenter`; answering it is not measured yet (see
+`knowledge/macos.md`).
+
 ```bash
 python3 desktape.py grant --target <mac> --button Allow --dry-run   # finds and checks the prompt, clicks nothing
 python3 desktape.py grant --target <mac> --button Allow             # one real click, then checks the prompt is gone
