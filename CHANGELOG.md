@@ -10,6 +10,8 @@ The plugin's versions, newest first ([Keep a Changelog](https://keepachangelog.c
   window at the button is a full-screen dimming layer ("Notification Centre", layer 21), so the whole screen was read
   as the prompt and "Claude" in the menu bar refused the microphone prompt as naming the agent's own programs. The
   text now comes from the smallest prompt window at the button, in reading order.
+- **`grant` checks that the dialog closed, not the layer above it** (`real-click-policy` 5.5): that layer stays after
+  the prompt closes, so an answered prompt was reported as "still there".
 
 ### Added
 - **A listed macOS prompt answered by desktape** (`real-click-policy` D3b): a target profile's `grants:` names a

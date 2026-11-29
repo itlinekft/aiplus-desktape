@@ -61,6 +61,10 @@ kind of prompt, so the route names one kind of prompt:
   behind refused the prompt as naming the agent's own programs. The text is now read inside the smallest prompt
   window (D3) in the stack at the button, its lines in reading order (top to bottom, left to right; the title wraps
   over three lines); the owner the grant names stays the topmost one, the window the click lands on.
+- **The prompt is gone when the dialog's window is** (fixed 2026-11-29 from the first real answer): the full-screen
+  layer is not the prompt's. It was still topmost everywhere after the prompt closed, and later with no prompt on
+  screen. Watching it reported "still there" although the click had allowed the microphone (TCC `auth_value` 2) and
+  the dialog had left the stack within 1 s. `grant` now waits for the dialog's own window to leave the stack.
 - **Only on a `use: test` target.** A personal machine's prompts stay a person's (D3a), whatever its profile lists:
   the requester asked for test machines only, and the owner answered for the Mac mini the same day by making it
   `use: test` in its profile (`tidy: minimize` stays there).

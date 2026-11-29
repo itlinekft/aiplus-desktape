@@ -2302,12 +2302,17 @@ def is_prompt(w):
     return bool(w) and (w.get("layer", 0) != 0 or w.get("app") in PROMPT_APPS)
 
 
-def prompt_box(stack):
-    """real-click-policy D3b: the bounds (x0, y0, x1, y1) of the prompt's own dialog in a `front-at` stack: the smallest
-    prompt window in it. On macOS 26 the topmost one is a full-screen dimming layer ("Notification Centre", layer 21)
-    and the dialog a `UserNotificationCenter` window under it; the dimming layer's bounds would read the whole screen."""
+def prompt_window(stack):
+    """real-click-policy D3b: the prompt's own dialog in a `front-at` stack: the smallest prompt window in it. On macOS
+    26 the topmost one is a full-screen "Notification Centre" layer (21) that stays after the prompt closes, and the
+    dialog a `UserNotificationCenter` window under it; that layer's bounds would read the whole screen."""
     wins = [w for w in stack if is_prompt(w) and w.get("w", 0) > 0 and w.get("h", 0) > 0] or stack[:1] or [{}]
-    w = min(wins, key=lambda w: w.get("w", 0) * w.get("h", 0))
+    return min(wins, key=lambda w: w.get("w", 0) * w.get("h", 0))
+
+
+def prompt_box(stack):
+    """The bounds (x0, y0, x1, y1) of `prompt_window(stack)`."""
+    w = prompt_window(stack)
     return (w.get("x", 0), w.get("y", 0), w.get("x", 0) + w.get("w", 0), w.get("y", 0) + w.get("h", 0))
 
 
@@ -2380,6 +2385,7 @@ def mac_grant(cua, button, dry_run=False, wait=4.0):
         top = at[0] if at else {}
         if not is_prompt(top):
             continue
+        dialog = prompt_window(at)
         box = prompt_box(at)
         said = " ".join(t for ly, lx, t in sorted((round(ly), lx, t) for lx, ly, t in lines
                                                   if box[0] <= lx <= box[2] and box[1] <= ly <= box[3]))
@@ -2402,9 +2408,8 @@ def mac_grant(cua, button, dry_run=False, wait=4.0):
         gone, end = False, time.time() + wait
         while time.time() < end:
             time.sleep(0.4)
-            now_top = (mac_front_at(host, x, y, cua.audit) or [{}])[0]
-            if now_top.get("window_id") != top.get("window_id"):
-                gone = True
+            if dialog.get("window_id") not in [w.get("window_id") for w in mac_front_at(host, x, y, cua.audit)]:
+                gone = True                    # the dialog's own window, not the layer above it, which stays
                 break
         if cua.audit:
             cua.audit.write(json.dumps({"ts": round(t0, 3), "tool": "grant", "ok": gone, "args": what,
@@ -8176,6 +8181,16 @@ def selftest_booking_panel():
             globals()["mac_front_at"] = lambda h, x, y, audit=None: [dim, dialog, behind]
             got = mac_grant(GCua(), "Allow", dry_run=True)
             assert got["owner"] == "Notification Centre" and (got["x"], got["y"]) == (1018, 389), got
+            globals()["mac_input"] = lambda h, *a, **kw: (sent_g.append(a), screen.update(top=[dim, behind]))[0] and "ok"
+            globals()["mac_front_at"] = lambda h, x, y, audit=None: screen["top"]
+            screen["top"] = [dim, dialog, behind]           # measured: the dimming layer stays, only the dialog goes
+            assert mac_grant(GCua(), "Allow", wait=1)["clicked"] and sent_g[-1] == ("click", 1018, 389), sent_g
+            screen["top"] = [dim, dialog, behind]
+            globals()["mac_input"] = lambda h, *a, **kw: "ok"     # a click that does not close the dialog
+            try:
+                mac_grant(GCua(), "Allow", wait=0.5); raise AssertionError("the dialog stayed: a failure")
+            except AssertionError as e:
+                assert "still there" in str(e), e
             screen["lines"][4] = (939, 319, "“Claude”")
             try:
                 mac_grant(GCua(), "Allow", dry_run=True); raise AssertionError("Claude inside the dialog: a person's act")

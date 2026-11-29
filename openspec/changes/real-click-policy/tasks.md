@@ -22,6 +22,11 @@
     the older prompt refusing posted input is the cause; only then a route (or none) under the Dock layer.
 - [x] 5.4 The prompt's text read inside the dialog's own window (the smallest prompt window at the button), not the
   full-screen dimming layer above it; its lines in reading order. Measured cause on the Mac mini, 2026-11-29 (D3b) [REQ: a-grant-listed-in-the-target-profile-answers-the-prompt-it-names]
+- [x] 5.5 The click's verdict watches the dialog's own window, not the full-screen layer that stays (D3b) [REQ: a-grant-listed-in-the-target-profile-answers-the-prompt-it-names]
+- [ ] 5.6 Open, measured 2026-11-29 on the Mac mini (macOS 26.4) with no prompt on screen: the "Notification Centre"
+  window (layer 21, alpha 1, 1920x1080) is topmost at every point, so `mac_real_click` takes every point for a
+  system prompt and refuses an `os: true` click. Measure first whether a real click passes through it to the app
+  under it, and whether it is there from login or only after a prompt; then decide whether `is_prompt` treats it as an overlay [REQ: a-real-click-on-macos-is-aimed-at-one-window]
 
 ## 4. Close
 - [x] 4.1 Selftests, `docs/tape-format.md`, `targets.example.yaml`, CHANGELOG [REQ: the-target-profile-decides-real-input]

@@ -128,10 +128,12 @@ Measured: 2026-10-25, macOS 26.4, Claude Desktop.
   for the app. Not decided yet: whether the Dock window takes the click or the older prompt ignores posted input
   (a person's own click on the same prompt decides it). A grant entry is per system language: its `text` and `button`
   as the prompt shows them. Reported: 2026-11-28, MacBook Air, macOS 15.7, by a project testing its own app.
-- **On macOS 26 the microphone prompt's topmost window is a full-screen dimming layer**: "Notification Centre",
-  layer 21, 1920x1080, with the dialog itself a `UserNotificationCenter` window (layer 8, about 260x208) under it.
-  The click goes to the topmost window at the button; the prompt's text is read inside the dialog's window (`grant`
-  does, since 2026-11-29). Measured: 2026-11-29, Mac mini, macOS 26.4, Cua Driver 0.55.0.
+- **On macOS 26 the microphone prompt's topmost window is a full-screen layer**: "Notification Centre", layer 21,
+  1920x1080, with the dialog itself a `UserNotificationCenter` window (layer 8, about 260x208) under it. The click
+  goes to the topmost window at the button; the prompt's text is read inside the dialog's window. **The layer stays
+  after the prompt closes** (the same window, still topmost everywhere with no prompt on screen), so "the prompt
+  closed" means the dialog's window left the stack, within 1 s of the click. Measured: 2026-11-29, Mac mini, macOS
+  26.4, Cua Driver 0.55.0 (`grant` reads and waits this way since then).
 - **A self-signed code-signing identity does not keep a microphone grant across builds.** Two builds signed with the
   same self-signed identity kept the same designated requirement, but TCC refused them without a prompt (`tccd`:
   leaf `MissingIntermediate`, `SecStaticCodeCheckValidity` -2147409622, `authValue=0`). To keep the grant across
