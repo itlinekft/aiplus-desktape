@@ -326,6 +326,19 @@ Measured on the Hungarian build 26300 VM while writing `windows/setup-target.ps1
   10.0.2.0/24), with a SYSTEM scheduled task that removes the rule a few minutes later whatever happens. `curl` to an
   outside site then fails while SSH stays up. Windows still shows the adapter as connected, so this is „internet
   unreachable”, not „cable unplugged”. Same VM, same day.
+- **Cowork's „Folder access request” ignores the driver's clicks.** Measured 2026-11-29 on the Windows 11 test PC:
+  every new Cowork task on a folder opens a Windows task dialog („Allow Claude to access this folder?”, a command link
+  „Allow”, a „Don't ask again …” checkbox, „Mégse”). A driver `click` on „Allow”, with or without `action: invoke`,
+  left it open. One real click through Windows input did it:
+  `{key: {key: "", into: "Folder access request", os: true, at: {window: centre, dx: -177, dy: 202}}}` on a 1920×1080
+  screen. The window's „centre” is not the visible box's centre, so measure the link's point on a screenshot first.
+  The new-task „Start task” step reports the dialog as „a window nobody planned”; expect it.
+- **The composer's Memory switch comes back on in a new chat.** Same day: switched off in one chat, it was on again
+  in some of the next new chats, Chat and Cowork alike. The `CheckBox "Memory"` exposes no state through UI
+  Automation, so check it on a screenshot of the „+” menu before every send. Web search stayed off once switched off.
+- **Several files into a chat:** „+” › „Upload or add files” opens an in-app picker first. „Upload from computer” then
+  opens the Windows „Megnyitás” dialog. Two `open_file` steps attach up to 20 files: the folder path first (the step
+  reports „still open”, which is expected: the dialog navigated), then the quoted names, `"a.pdf" "b.pdf" …`.
 
 ## Upgrading Cua Driver
 
