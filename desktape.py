@@ -2302,6 +2302,15 @@ def is_prompt(w):
     return bool(w) and (w.get("layer", 0) != 0 or w.get("app") in PROMPT_APPS)
 
 
+def prompt_box(stack):
+    """real-click-policy D3b: the bounds (x0, y0, x1, y1) of the prompt's own dialog in a `front-at` stack: the smallest
+    prompt window in it. On macOS 26 the topmost one is a full-screen dimming layer ("Notification Centre", layer 21)
+    and the dialog a `UserNotificationCenter` window under it; the dimming layer's bounds would read the whole screen."""
+    wins = [w for w in stack if is_prompt(w) and w.get("w", 0) > 0 and w.get("h", 0) > 0] or stack[:1] or [{}]
+    w = min(wins, key=lambda w: w.get("w", 0) * w.get("h", 0))
+    return (w.get("x", 0), w.get("y", 0), w.get("x", 0) + w.get("w", 0), w.get("y", 0) + w.get("h", 0))
+
+
 AGENT_OWN = ("claude", "cua driver", "cuadriver", "desktape", "terminal", "iterm", "sshd", "ssh-keygen", "python")
 
 
@@ -2371,8 +2380,9 @@ def mac_grant(cua, button, dry_run=False, wait=4.0):
         top = at[0] if at else {}
         if not is_prompt(top):
             continue
-        box = (top.get("x", 0), top.get("y", 0), top.get("x", 0) + top.get("w", 0), top.get("y", 0) + top.get("h", 0))
-        said = " ".join(t for lx, ly, t in lines if box[0] <= lx <= box[2] and box[1] <= ly <= box[3])
+        box = prompt_box(at)
+        said = " ".join(t for ly, lx, t in sorted((round(ly), lx, t) for lx, ly, t in lines
+                                                  if box[0] <= lx <= box[2] and box[1] <= ly <= box[3]))
         seen.append(top.get("app"))
         if agent_own_named(said):
             raise NeedsPerson(f"grant {button!r}: the prompt (owner {top.get('app')!r}) names one of the agent's own "
@@ -8154,6 +8164,23 @@ def selftest_booking_panel():
                 mac_real_click("m@test2", {"window_id": 99, "pid": 5}, 1000, 470); raise AssertionError("prompt itself")
             except NeedsPerson as e:
                 assert "desktape.py grant" in str(e) and len(sent_g) == 1, e
+            # measured 2026-11-29, macOS 26.4: a full-screen dimming layer on top, the dialog under it, Claude behind
+            TARGET_USE["m@test"] = "test"
+            TARGET_GRANTS["m@test"] = [{**mic, "owner": "Notification Centre"}]
+            dim = {"window_id": 98, "pid": 4, "app": "Notification Centre", "layer": 21, "x": 0, "y": 0, "w": 1920, "h": 1080}
+            dialog = {"window_id": 97, "pid": 5, "app": "UserNotificationCenter", "layer": 8, "x": 830, "y": 211, "w": 260, "h": 208}
+            behind = {"window_id": 7, "pid": 70, "app": "Claude", "layer": 0, "x": 0, "y": 30, "w": 1920, "h": 1050}
+            assert prompt_box([dim, dialog, behind]) == (830, 211, 1090, 419) and prompt_box([dim]) == (0, 0, 1920, 1080)
+            screen["lines"] = [(61, 15, "Claude"), (927, 336, "would like to access the"), (891, 351, "microphone."),
+                               (1018, 389, "Allow"), (939, 319, "“meeting-engine”"), (978, 1059, "Ask Claude anything")]
+            globals()["mac_front_at"] = lambda h, x, y, audit=None: [dim, dialog, behind]
+            got = mac_grant(GCua(), "Allow", dry_run=True)
+            assert got["owner"] == "Notification Centre" and (got["x"], got["y"]) == (1018, 389), got
+            screen["lines"][4] = (939, 319, "“Claude”")
+            try:
+                mac_grant(GCua(), "Allow", dry_run=True); raise AssertionError("Claude inside the dialog: a person's act")
+            except NeedsPerson as e:
+                assert "own reach" in str(e), e
         finally:
             globals()["mac_front_at"], globals()["mac_input"], globals()["mac_screen_ocr"] = real_fa, real_mi, real_ocr
             TARGET_USE.clear(); TARGET_GRANTS.clear()

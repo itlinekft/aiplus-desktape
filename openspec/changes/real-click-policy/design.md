@@ -54,6 +54,13 @@ kind of prompt, so the route names one kind of prompt:
   asks the system's window list what is topmost there. Only a prompt (D3) counts. The OCR'd lines inside that
   prompt's bounds must contain the grant's text, and its owner must be the grant's owner. Then one real click
   through the input helper, and a re-read until the prompt's window is gone (4 s), else a failure.
+- **The prompt's bounds are the dialog's own window** (fixed 2026-11-29 from a report of the requesting project):
+  on macOS 26.4 the topmost window at the button, "Notification Centre" on layer 21, is a full-screen dimming layer
+  (1920x1080); the dialog itself is a `UserNotificationCenter` window on layer 8 (260x208) under it. Reading the text
+  inside the topmost window's bounds read the whole screen, so "Claude" in the menu bar and in the Claude window
+  behind refused the prompt as naming the agent's own programs. The text is now read inside the smallest prompt
+  window (D3) in the stack at the button, its lines in reading order (top to bottom, left to right; the title wraps
+  over three lines); the owner the grant names stays the topmost one, the window the click lands on.
 - **Only on a `use: test` target.** A personal machine's prompts stay a person's (D3a), whatever its profile lists:
   the requester asked for test machines only, and the owner answered for the Mac mini the same day by making it
   `use: test` in its profile (`tidy: minimize` stays there).

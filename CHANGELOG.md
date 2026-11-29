@@ -5,6 +5,12 @@ The plugin's versions, newest first ([Keep a Changelog](https://keepachangelog.c
 
 ## [Unreleased]
 
+### Fixed
+- **`grant` reads the prompt's text inside the dialog itself** (`real-click-policy` 5.4): on macOS 26 the topmost
+  window at the button is a full-screen dimming layer ("Notification Centre", layer 21), so the whole screen was read
+  as the prompt and "Claude" in the menu bar refused the microphone prompt as naming the agent's own programs. The
+  text now comes from the smallest prompt window at the button, in reading order.
+
 ### Added
 - **A listed macOS prompt answered by desktape** (`real-click-policy` D3b): a target profile's `grants:` names a
   system prompt's owner, a text it shows, its button and the owner's decision behind it; `desktape.py grant

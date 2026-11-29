@@ -20,6 +20,8 @@
   - 2026-11-28 report, macOS 15.7 (Hungarian): the prompt is `UserNotificationCenter` on layer 8 under a full-screen Dock
     window (layer 20); helper clicks did not answer it. Open: a person's own click decides whether the Dock window or
     the older prompt refusing posted input is the cause; only then a route (or none) under the Dock layer.
+- [x] 5.4 The prompt's text read inside the dialog's own window (the smallest prompt window at the button), not the
+  full-screen dimming layer above it; its lines in reading order. Measured cause on the Mac mini, 2026-11-29 (D3b) [REQ: a-grant-listed-in-the-target-profile-answers-the-prompt-it-names]
 
 ## 4. Close
 - [x] 4.1 Selftests, `docs/tape-format.md`, `targets.example.yaml`, CHANGELOG [REQ: the-target-profile-decides-real-input]
