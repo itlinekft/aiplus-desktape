@@ -96,6 +96,21 @@ Measured: 2026-10-25, macOS 26.4, Cua Driver 0.34.1.
 
 Measured: 2026-10-25, macOS 26.4, Claude Desktop.
 
+## Claude Desktop: an artifact's connector consent card is in the tree
+
+An artifact that asks for an MCP connector shows Claude Desktop's own card inside the artifact view, „This artifact
+uses connectors” with `Allow “host:<server>” Continue`. It is not a system prompt: `grant` will not find it, and it
+needs none. The driver sees it as ordinary elements in the artifact's `WebArea`.
+
+- Click it by label: `click: "@artifact.connectors.allow"` in the Mac map (`{label: "Allow", role: Button, prefix:
+  true}`), then `absent: "@artifact.connectors.card"`. Use a prefix: the label wraps the server name in invisible
+  bidi isolates (U+2068/U+2069), so the exact text you see does not match.
+- The card is modal: the page under it is missing from the tree until it closes (OCR still reads it). After that
+  the page's own buttons are in the tree under `Group "User-generated artifact content"`, and an accessibility click
+  on them reaches the page.
+
+Measured: 2026-11-29, macOS 26.4, Cua Driver 0.55.0, Claude Desktop 6.28899.6.
+
 ## Clicks, keys and the pointer
 
 - A click on an element is an accessibility action. It does not move the pointer and works on a window in

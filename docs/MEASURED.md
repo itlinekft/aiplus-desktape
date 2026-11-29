@@ -899,6 +899,38 @@ python3 desktape.py grant --target <mac> --button Allow
 - Not measured yet: a 2x (Retina) screen; macOS 15.7 (see `knowledge/macos.md`); whether a real click passes through
   that persistent layer to an app (task 5.6).
 
+## 2026-11-29: Claude Desktop's in-app connector consent card in an artifact, clicked by its accessibility label
+
+**Machine:** the same Mac mini (macOS 26.4, arm64), Cua Driver 0.55.0, Claude Desktop 6.28899.6 (Electron 45.3.3),
+from the Linux controller, 22:29–22:31 CET. A test page (invented data) published as an artifact with one host MCP
+server capability, open in the artifact pane of a Code-mode session. Its first `listTools()` call had raised the
+card „This artifact uses connectors” earlier; the card was still open. This is Claude Desktop's own UI inside the
+artifact view, not a system prompt, so `grant` (system prompts only) is not the tool for it.
+
+```bash
+python3 desktape.py look --target <mac> --map claude-desktop-mac --full
+python3 desktape.py act --target <mac> --map claude-desktop-mac 'focus: Claude' \
+  'click: "@artifact.connectors.allow"' 'absent: {label: "This artifact uses connectors", role: Group, timeout: 10}'
+python3 desktape.py act --target <mac> --map claude-desktop-mac 'focus: Claude' \
+  'click: {label: "listTools()", role: Button}' 'click: {label: "<a tool button>", role: Button}'
+```
+
+(The measured run gave the Allow selector inline, `{label: "Allow", role: Button, prefix: true}`; the map entry is
+that selector.)
+
+- The card is in the tree, inside the artifact's `WebArea`: `Group "This artifact uses connectors"`, a `CheckBox
+  "Use “<name>” (host:<server>) in this artifact"` (value 1), `Button "Allow “host:<server>” Continue"` and the text
+  "If you trust this artifact, you can grant it access to communicate with outside services." The server name in
+  the button's label is wrapped in invisible bidi isolates (U+2068 … U+2069), so an exact label does not match what
+  the screen shows; a prefix does.
+- While the card is open, the page under it is **not** in the tree (the card is modal); OCR of the window reads the
+  page's buttons. After Allow, the page is: `Group "User-generated artifact content"` → `WebArea` → the page's
+  `Button "listTools()"`, a button per tool, their result texts.
+- The Allow act passed (3 steps; 10 driver calls, 1.4 s in the driver). The page-button act passed (15 calls, 2.5 s);
+  the page showed "ok 221 ms" and "ok 230 ms", and the MCP server's own log counted its first `tools/call`
+  (0 before). Accessibility presses, no real click (so the full-screen layer of task 5.6 played no part).
+- Not measured: raising the card from a fresh artifact (it was already open), the card in Chat mode, Windows.
+
 ## 2026-11-27: where a shared box's time goes, and the controller-side `wait` (`fast-box-use`)
 
 **Machines:** the controller's lock activity log (Linux), covering four days and every project on two Windows 11

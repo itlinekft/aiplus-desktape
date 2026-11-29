@@ -97,6 +97,11 @@ elements:
   artifacts.search:           { label: "Search your artifacts", role: Button }
   artifacts.new:              { label: "New", role: PopUpButton, foreground: true }
 
+  # --- an artifact's connector consent card, inside the artifact view (measured 2026-11-29). Modal: the page under it
+  # is not in the tree until it closes. The label wraps the server name in bidi isolates, so match the prefix.
+  artifact.connectors.card:   { label: "This artifact uses connectors", role: Group }
+  artifact.connectors.allow:  { label: "Allow", role: Button, prefix: true }   # "Allow “host:<server>” Continue"
+
   # --- Scheduled page
   scheduled.templates_tab:    { label: "Templates", role: RadioButton }
   scheduled.search:           { label: "Search scheduled tasks", role: Button }
