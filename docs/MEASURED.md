@@ -873,6 +873,32 @@ had a grant: the prompt's window was owned by **"Notification Centre", layer 21*
 app and "Microphone"; one helper click at the button's point answered it, and the app's microphone permission became
 allowed. The first grant entry had named `UserNotificationCenter` and would not have matched; corrected.
 
+## 2026-11-29: `grant` answers a real microphone prompt on a Mac (`real-click-policy` 5.3–5.5)
+
+**Machine:** the same Mac mini (macOS 26.4, arm64, 1920x1080 at 1x), Cua Driver 0.55.0, profile `use: test` with the
+microphone `grants:` entry (owner "Notification Centre"), from the Linux controller. The prompt was raised by an
+unsigned build of another project's app, started by launchd in the GUI session.
+
+```bash
+python3 desktape.py grant --target <mac> --button Allow --dry-run
+python3 desktape.py grant --target <mac> --button Allow
+```
+
+- At the button the window stack (`front-at`) was: "Notification Centre", layer 21, **1920x1080** (topmost); the
+  dialog, a `UserNotificationCenter` window on layer 8, 260x208; then the app windows behind. The first `grant`
+  refused the prompt as naming the agent's own programs: it had read the whole screen (the topmost window's bounds)
+  and matched "Claude" in the menu bar and in the Claude window behind. Fixed in 5.4: the text is read inside the
+  smallest prompt window. Then `--dry-run` found the prompt at 1018,389 and clicked nothing.
+- The real run clicked Allow once at 1018,389; the app's Microphone row in the TCC database became `auth_value` 2
+  (allowed) at the click's second, and a `--dry-run` 15 s later found no prompt. The command took 4.7 s for the
+  click and its check (4 s wait).
+- Its verdict was wrong: "prompt gone: False". The full-screen layer-21 window (the same window id) stayed topmost
+  at the point after the prompt closed, and later at every point with no prompt on screen; the dialog's window had
+  left the stack within 1 s. Fixed in 5.5: the check waits for the dialog's window. Not re-measured with a real
+  prompt since that fix (selftest only).
+- Not measured yet: a 2x (Retina) screen; macOS 15.7 (see `knowledge/macos.md`); whether a real click passes through
+  that persistent layer to an app (task 5.6).
+
 ## 2026-11-27: where a shared box's time goes, and the controller-side `wait` (`fast-box-use`)
 
 **Machines:** the controller's lock activity log (Linux), covering four days and every project on two Windows 11

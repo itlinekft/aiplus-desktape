@@ -16,7 +16,7 @@
 ## 5. A grant listed in the target profile (D3b, 2026-11-28)
 - [x] 5.1 Profile `grants:` checked when read; `desktape.py grant --button` with `--dry-run`; the agent's own programs refused; a step aimed at a prompt's own window refused [REQ: a-grant-listed-in-the-target-profile-answers-the-prompt-it-names]
 - [x] 5.2 Selftests, `targets.example.yaml`, `docs/macos-setup.md`, CHANGELOG [REQ: a-grant-listed-in-the-target-profile-answers-the-prompt-it-names]
-- [ ] 5.3 Measured on a Mac: a microphone prompt answered by `grant`, the owner and the OCR mapping in `docs/MEASURED.md` and `knowledge/macos.md` (with the requesting project's next engine build) [REQ: a-grant-listed-in-the-target-profile-answers-the-prompt-it-names]
+- [x] 5.3 Measured on a Mac (2026-11-29, macOS 26.4; `docs/MEASURED.md`): a microphone prompt answered by `grant`, the owner and the OCR mapping in `docs/MEASURED.md` and `knowledge/macos.md` (with the requesting project's next engine build) [REQ: a-grant-listed-in-the-target-profile-answers-the-prompt-it-names]
   - 2026-11-28 report, macOS 15.7 (Hungarian): the prompt is `UserNotificationCenter` on layer 8 under a full-screen Dock
     window (layer 20); helper clicks did not answer it. Open: a person's own click decides whether the Dock window or
     the older prompt refusing posted input is the cause; only then a route (or none) under the Dock layer.
