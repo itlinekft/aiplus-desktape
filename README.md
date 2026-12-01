@@ -271,6 +271,8 @@ python3 desktape.py look --map claude-desktop-win          # the window's labell
 python3 desktape.py look --map claude-desktop-win --new    # … only what changed since the last look
 python3 desktape.py look --map claude-desktop-win --ocr    # … plus OCR lines with x,y
 python3 desktape.py act 'click: "@plugins.add_plugin"' --append tapes/my-flow.yaml   # one step, kept if it passed
+python3 desktape.py look --window '{title: " - Google Chrome", suffix: true}'      # a window by its title's end
+python3 desktape.py act 'click: Save' --window '{title: "CRM - Google Chrome", window_id: 30}'   # one of several same-titled windows; look lists their ids
 python3 desktape.py run tapes/claude-desktop-add-marketplace-dialog.yaml             # test mode
 python3 desktape.py run tapes/claude-desktop-add-marketplace-dialog.yaml --mode video
 python3 desktape.py tidy --keep Claude --minimize Terminal   # only the scene's programs on screen

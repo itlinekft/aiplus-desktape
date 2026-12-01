@@ -10,10 +10,18 @@ The plugin's versions, newest first ([Keep a Changelog](https://keepachangelog.c
   Driver's Linux build in `~/.local/bin` over SSH, in the logged-in desktop session's environment, found from that
   session's own process. The AT-SPI tree reads like a Windows one (`push button` → `Button`, `entry` → `Edit`). Measured
   on GNOME/X11: `look`, a key, `record`. Wayland is not supported yet.
+- **One of several same-titled windows, by its id** (`focus-window-id`): `focus: {title, window_id}` (or
+  `window_id` alone) focuses exactly that window. When several windows share the title, `look` names the one it read
+  (`window <id>, pid <pid>`) and lists the others' ids, and `focus` logs them. `--window` of `look`, `act` and `wait`
+  takes a YAML flow mapping (`--window '{title: " - Google Chrome", suffix: true}'`) as well as a title.
 - **`machine:` in a target profile:** targets that are one machine (a VM and its host) share one lock and one booking
   list, so a booking through either keeps the other out.
 
 ### Fixed
+- **`look` with a map whose `window:` is a selector mapping** (`focus-window-id`): it crashed building its state
+  file name from the title; it reads the window now.
+- **`unlock` frees the lock in one call** when the lease it would hand back is the same project's own dead one
+  (`focus-window-id`); it took two calls.
 - **`chrome --url` takes a percent-encoded address** (`chrome-url-percent`): on macOS any http(s) address without
   whitespace; on Windows `%` before two hex digits, refused only when the text between two signs names a variable
   the target defines (cmd would replace it). `& | < > ^` stay refused on Windows, with the reason.

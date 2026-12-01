@@ -1385,7 +1385,10 @@ class BoxLock:
                 return "not held"
             if cur.get("holder") != self.holder:
                 return f"held by another session, {describe_lock(cur)}; only the holder can unlock"
-            if cur.get("took_from"):        # panel-polish D3: the session whose lease was taken gets it back
+            if cur.get("took_from") and cur["took_from"].get("label") == cur.get("label"):
+                # focus-window-id: the project's own earlier, dead lease; handing it back would only lock us out
+                logger.info("lock on %s given back by %s; its own earlier lease is dropped too", self.host, self.label)
+            elif cur.get("took_from"):        # panel-polish D3: the session whose lease was taken gets it back
                 back = {**cur["took_from"], "pid": None, "until": self.now() + LEASE}
                 self._write(back)
                 logger.info("lock on %s given back by %s to %s, lease renewed", self.host, self.label,
@@ -1800,7 +1803,7 @@ def expected_dialogs(tape, amap, plan):
             for d in (tape.get("dialogs") or []) + ((amap or {}).get("dialogs") or [])]
     for s, _ in plan:
         kind, arg = next(iter(s.items()))
-        if kind == "focus":
+        if kind == "focus" and not (isinstance(arg, dict) and arg.get("title") is None):   # a bare window_id
             pats.append(arg if isinstance(arg, dict) else {"title": arg})
         elif kind in ("expect", "absent") and isinstance(arg, dict) and arg.get("role") == "Window":
             pats.append({"title": arg["label"], "prefix": arg.get("prefix", False)})
@@ -3195,6 +3198,7 @@ class Runner:
     def __init__(self, cua, mode):
         self.cua, self.mode = cua, mode
         self.win = None          # {"pid":…, "window_id":…}
+        self.same_title = []     # focus-window-id: the other windows of the focused title
         self.elements = []       # last snapshot's structured elements
         self.tree = ""           # last snapshot's text, for the compact list
         self.snapshots = 0
@@ -3764,8 +3768,19 @@ class Runner:
                 title = next((w.get("title") for w in sc.get("windows", []) if fits(w.get("title") or "")
                               and w.get("is_on_screen", True) and ours(w)), pre)
             elif isinstance(want, dict):         # focus-app: without `prefix: true` the title is exact, as a string's
-                title = want["title"]
-            wins = [w for w in sc.get("windows", []) if w.get("title") == title and ours(w)]
+                title = want.get("title")
+            wid = want.get("window_id") if isinstance(want, dict) else None
+            if wid is not None:                  # focus-window-id: one of several same-titled windows, by its id
+                byid = next((w for w in sc.get("windows", []) if str(w.get("window_id")) == str(wid)), None)
+                if byid and title is not None and not window_fits(want, byid.get("title") or ""):
+                    raise RuntimeError(f"no window titled {title!r} with id {wid}: window {wid} is titled "
+                                       f"{byid.get('title')!r}")
+                if byid is None and time.time() > end:
+                    raise RuntimeError(f"no window titled {title!r} with id {wid}: no window has that id"
+                                       if title is not None else f"no window titled with id {wid}: no window has that id")
+                title = byid.get("title") if byid else title
+            wins = [w for w in sc.get("windows", []) if w.get("title") == title and ours(w)
+                    and (wid is None or str(w.get("window_id")) == str(wid))]
             wins.sort(key=lambda w: not w.get("on_current_space", True))      # macOS: this Space's window first
             w = next((w for w in wins if not w.get("minimized")), None) or (wins[0] if wins else None)
             if not w and self.mac and locked is None:
@@ -3783,6 +3798,11 @@ class Runner:
                                    + (f"; that title belongs to {', '.join(others)}" if others else ""))
             raise RuntimeError(f"no window titled {title!r} (waited {end - start:.0f} s)")
         self.win, self.title = {"pid": w["pid"], "window_id": w["window_id"]}, title
+        self.same_title = [x for x in sc.get("windows", []) if x.get("title") == title and ours(x)
+                           and x.get("window_id") != w["window_id"]]
+        if self.same_title:               # focus-window-id: say which one was taken, and which were not
+            logger.warning("%d other windows are titled %r too (%s); window %s taken, `window_id` picks another",
+                           len(self.same_title), title, same_title_ids(self.same_title), w["window_id"])
         self.app = w.get("app_name") or w.get("app") or ""
         self.baseline = {x.get("window_id") for x in sc.get("windows", []) if x.get("pid") == w["pid"]}
         area = lambda x: (x.get("bounds") or {}).get("width", 0) * (x.get("bounds") or {}).get("height", 0)
@@ -5076,6 +5096,39 @@ def run_tape(a, tape, amap, plan, deny, tape_boxes, redacting, lk=None):
     return 1 if failed else 0
 
 
+def window_fits(want, title):
+    """focus-window-id: does a window's title fit a focus selector's title (exact, prefix or suffix)?"""
+    t = want.get("title") if isinstance(want, dict) else want
+    if t is None:
+        return True
+    if isinstance(want, dict) and want.get("prefix"):
+        return title.startswith(t)
+    if isinstance(want, dict) and want.get("suffix"):
+        return title.endswith(t)
+    return title == t
+
+
+def same_title_ids(wins):
+    return ", ".join(f"window {x.get('window_id')} pid {x.get('pid')}" for x in wins)
+
+
+def window_arg(v):
+    """focus-window-id: `--window` is a title, or a YAML flow mapping with the keys `focus` takes."""
+    if isinstance(v, str) and v.lstrip().startswith("{"):
+        d = yaml.safe_load(v)
+        if not isinstance(d, dict) or not ({"title", "window_id"} & set(d)):
+            raise SystemExit(f"--window: a mapping needs `title` or `window_id`, got {v!r}")
+        return d
+    return v
+
+
+def window_name(want):
+    """A window selector as one string: for messages and for look's state file."""
+    if not isinstance(want, dict):
+        return str(want)
+    return str(want.get("title") or "") + (f" #{want['window_id']}" if want.get("window_id") is not None else "")
+
+
 def window_title(a):
     if a.window:
         return a.window
@@ -5136,16 +5189,19 @@ def look(a):
     try:
         r = Runner(cua, "test")
         want = window_title(a)       # win-hotkey-guard D2: `--window '{title, suffix: true, app}'`, as focus takes it
-        r.focus(yaml.safe_load(want) if want.lstrip().startswith("{") else want)
+        if isinstance(want, str) and want.lstrip().startswith("{"):    # focus-window-id: main() parses --window
+            want = yaml.safe_load(want)
+        r.focus(want)
         r.snapshot()
         reread = read_page_again(r)
         if a.ocr and cua.mac:                    # macOS reads the window through this connection (macos-target D4)
             mac_ocr_out = ocr_lines(a.host, cua, r.win)
     finally:
         cua.close()
-    title = r.title
+    title = r.title or window_name(window_title(a))
     amap = load_map(a.map)
-    state = os.path.join(RUNS, ".look", re.sub(r"[^\w.-]+", "_", title) + ("-text" if a.text else "") + ".txt")
+    state = os.path.join(RUNS, ".look", re.sub(r"[^\w.-]+", "_", window_name(window_title(a)))
+                         + ("-text" if a.text else "") + ".txt")
     lines, hidden, unchanged = look_lines(r.tree, None if a.all else ignores(amap, a.host), full=a.full,
                                           texts=a.text, new=a.new, grep=a.grep, state=state)
     what = "tree lines" if a.full else "elements and dialogs" + (" and texts" if a.text else "")
@@ -5154,6 +5210,9 @@ def look(a):
             (f", {unchanged} unchanged since the last look left out" if unchanged is not None else "")
     logger.debug("look %s: %d lines printed, %d hidden, unchanged %s", title, len(lines), hidden, unchanged)
     print(f"# {title}: {len(lines)} {what}{extra}")
+    if r.same_title:                     # focus-window-id: which of the same-titled windows this was
+        print(f"# window {r.win['window_id']}, pid {r.win['pid']}; {len(r.same_title)} other windows have this title: "
+              f"{same_title_ids(r.same_title)} (pick one with --window '{{title: ..., window_id: N}}')")
     if r.blocked_by:
         print(f"# not in front: {r.blocked_by}")
     other = linux_other_window(r.tree, title) if getattr(cua, "linux", False) else None
@@ -5219,7 +5278,7 @@ def wait_poll(make, title, kind, sel):
     cua = make()
     try:
         r = Runner(cua, "test")
-        r.focus({"title": title, "timeout": 1})
+        r.focus({**title, "timeout": 1} if isinstance(title, dict) else {"title": title, "timeout": 1})
         if kind == "window":
             return True, None
         r.snapshot()
@@ -8840,6 +8899,11 @@ def selftest_booking_panel():
             code, out = st.control("box", {"op": "start", "takeover": True})   # its command is running
             assert code == 409 and out["block"]["running"] and not out["block"]["takeover"], out
             agent.release(); agent.unlock()
+            # focus-window-id: a lease taken over from the same label's dead session is not handed back on unlock
+            own = BoxLock("user@box")
+            own._write({"holder": own.holder, "label": own.label, "pid": None, "until": time.time() + 60,
+                        "took_from": {"holder": "OLD", "label": own.label, "pid": None, "until": time.time() + 60}})
+            assert own.unlock() is None and not own.read(), own.read()
             os.environ["DESKTAPE_LABEL"] = "proj-b"
             assert BoxLock("user@box").book(time.time(), 600)[0]
             code, out = st.control("box", {"op": "start", "takeover": True})
@@ -10346,6 +10410,32 @@ def selftest():
         r.focus({"title": "Claude", "app": "msedge", "timeout": 0.3}); raise AssertionError("expected RuntimeError")
     except RuntimeError as e:
         assert "of the program 'msedge'" in str(e) and "chrome.exe" in str(e), e
+    # focus-window-id: three Chrome profiles with one title; `window_id` picks one, the others are named
+    class ThreeProfiles(Screen):
+        def call(self, tool, args, secret=False, timeout=None):
+            if tool == "list_windows":
+                return {"windows": [{"title": "CRM - Google Chrome", "app_name": "chrome.exe", "pid": 5, "window_id": i}
+                                    for i in (10, 20, 30)] +
+                                   [{"title": "Inbox", "app_name": "chrome.exe", "pid": 5, "window_id": 40}]}, ""
+            return super().call(tool, args, secret, timeout)
+    r = Runner(ThreeProfiles(base), "test")
+    r.focus("CRM - Google Chrome")
+    assert r.win["window_id"] == 10 and [x["window_id"] for x in r.same_title] == [20, 30], (r.win, r.same_title)
+    r.focus({"title": "CRM - Google Chrome", "window_id": 30}); assert r.win["window_id"] == 30 and r.title == "CRM - Google Chrome"
+    r.focus({"window_id": "20"}); assert r.win["window_id"] == 20 and r.title == "CRM - Google Chrome", r.win
+    r.focus({"title": " - Google Chrome", "suffix": True, "window_id": 30}); assert r.win["window_id"] == 30, r.win
+    for want, word in (({"window_id": 99, "timeout": 0.2}, "no window has that id"),
+                       ({"title": "Notes", "window_id": 40}, "titled 'Inbox'")):
+        try:
+            r.focus(want); raise AssertionError(f"accepted {want}")
+        except RuntimeError as e:
+            assert str(e).startswith("no window titled") and word in str(e), e
+    assert window_arg('{title: " - Google Chrome", suffix: true}') == {"title": " - Google Chrome", "suffix": True}
+    assert window_arg("Claude") == "Claude" and window_name({"title": "A", "window_id": 3}) == "A #3"
+    try:
+        window_arg("{suffix: true}"); raise AssertionError("accepted a mapping with no title")
+    except SystemExit:
+        pass
     # unique-selector: two Edits named "Path"; `unique: true` fails before set_value, without it the first is set
     got = []
     sc = Screen(base + '\n  - [3] Edit "Path" [actions=[set_value]]'); real_call = sc.call
@@ -11695,6 +11785,8 @@ def main():
     if argv and argv[0].endswith((".yaml", ".yml")):
         argv = ["run"] + argv
     a = ap.parse_args(argv)
+    if getattr(a, "window", None):        # focus-window-id: a title, or a selector mapping
+        a.window = window_arg(a.window)
     a.host, a.target = getattr(a, "host", None), getattr(a, "target", None)
     for stream in (sys.stdout, sys.stderr):
         if (stream.encoding or "").lower().replace("-", "") != "utf8":
