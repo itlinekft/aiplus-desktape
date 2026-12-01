@@ -114,6 +114,15 @@ read back):
   starting Chrome with `--disable-features=CalculateNativeWinOcclusion` brought it with the display still off.
   Turning the monitor off on purpose reproduced it. Measured 2026-11-14, same PC. `look` and `doctor` name this
   when a browser window has no page on two reads. Claude Desktop (Electron) kept its tree with the display off.
+- **Two tabs on the same page: the hidden one can come first.** An OAuth "Connect" pressed twice left two tabs
+  on Google's account chooser. The window's tree held both pages, and the background tab's page came first and
+  shallower. A click by label picked that tab's link, at a point above the visible entry, and nothing happened, in
+  the background and in the foreground alike. Close the stale tab first (`ctrl+<n>` to it, then `ctrl+w`), check
+  with `look` that the label is there once, then click. Measured 2026-12-01 on the Windows 11 VM, Chrome.
+  This differs from the 2026-11-23 measurement in `docs/MEASURED.md` (only the active tab's page in
+  the tree), so do not assume either way: count the matches.
+- **`at: [fx, dy]` on an `os: true` step: `dy` is pixels, not a fraction.** It counts from the window's top
+  (from its bottom when negative). `at: [0.555, 0.44]` clicked the title bar of a maximised window, at y = -8.
 
 ## Over SSH, as a standard user
 
