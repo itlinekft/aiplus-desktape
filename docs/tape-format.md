@@ -538,7 +538,11 @@ fail (exit 1 for `record`) unless the tape says `on_dead: alert`; the video is k
 on a Windows VM that ran out of memory), `record` sees it within a second, opens a new connection (starting the
 daemon when none runs) and records on in the next segment. A segment whose file is under 4 KB holds no video (a
 crashed recorder leaves a 48-byte header): it is left out of the join and listed in `gaps` as "segment N has no
-video". On Windows, `memory` in the summary gives the free commit memory and the driver daemon's commit at the start,
+video". A segment the target's ffmpeg cannot open is left out the same way and marked `unreadable` (a lost driver
+connection left a 20 MB file with no moov atom); its file comes into the run folder as `seg-NNN.unreadable.mp4`.
+When the join or the download fails, `record` downloads every segment's own file into the run folder
+(`segment_files`) and removes the target's copy only when all of them came; otherwise `kept_on_target` names the
+folder that stays. On Windows, `memory` in the summary gives the free commit memory and the driver daemon's commit at the start,
 with a `warning` under 2 GB free.
 
 ## A person's pointer: `cursor: person` (macOS)

@@ -6,6 +6,11 @@ The plugin's versions, newest first ([Keep a Changelog](https://keepachangelog.c
 ## [Unreleased]
 
 ### Fixed
+- **A segment ffmpeg cannot open no longer costs the rest of the take** (`record-fail-loud` 2.1–2.2): a lost driver
+  connection left a 20 MB segment with no moov atom; the concat failed on it, and the cleanup deleted the target's
+  folder with 18 minutes of good segments in it. Each segment is now probed before the join and an unreadable one is
+  left out (marked `unreadable`, kept as `seg-NNN.unreadable.mp4`). When the join or the download fails, every
+  segment comes into the run folder, and the target's copy goes only when all came (`kept_on_target` otherwise).
 - **`grant` reads the prompt's text inside the dialog itself** (`real-click-policy` 5.4): on macOS 26 the topmost
   window at the button is a full-screen dimming layer ("Notification Centre", layer 21), so the whole screen was read
   as the prompt and "Claude" in the menu bar refused the microphone prompt as naming the agent's own programs. The

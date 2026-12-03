@@ -4764,6 +4764,10 @@ def run_tape(a, tape, amap, plan, deny, tape_boxes, redacting, lk=None):
             spans = redact_spans(tape_boxes, reds)
             summary["video"] = burn_captions_remote(a.host, rec_rel, caps, spans, length, run_dir,
                                                     tape["name"])
+            if seg and not redacting:   # record-fail-loud: a segment ffmpeg cannot read comes too (a repair tool may save it)
+                files, _ = seg.keep(rec_rel, run_dir, [p for p in seg.parts if p.get("unreadable")])
+                if files:
+                    summary["segment_files"] = files
             # The recordings show the whole screen: once both are here, none stays on the target.
             if Target(a.host).mac:
                 Target(a.host).sh(f'rm -rf "$HOME/{rec_rel}"')        # rec_rel is desktape/rec/<stamp>, never empty
@@ -5296,8 +5300,9 @@ class Segments:
 
     @staticmethod
     def _empty(p):
-        """record-fail-loud: a segment judged at join to hold no video (under MIN_VIDEO_BYTES, or no file)."""
-        return "bytes" in p and (p["bytes"] or 0) < MIN_VIDEO_BYTES
+        """record-fail-loud: a segment judged at join to hold no video (under MIN_VIDEO_BYTES, no file, or a file
+        ffmpeg cannot read)."""
+        return ("bytes" in p and (p["bytes"] or 0) < MIN_VIDEO_BYTES) or bool(p.get("unreadable"))
 
     def gaps(self):
         """(from, to, why) where nothing was recorded, in seconds since the start: between two segments, and a
@@ -5306,7 +5311,8 @@ class Segments:
         for a, b in zip(self.parts, self.parts[1:] + [None]):
             if self._empty(a) and a["end"] is not None:
                 out.append({"from": a["start"], "to": a["end"], "seconds": round(a["end"] - a["start"], 3),
-                            "why": f"segment {a['n']} has no video ({a['bytes']} bytes)"
+                            "why": (f"segment {a['n']} cannot be read ({a['bytes']} bytes, {a['unreadable']})"
+                                    if a.get("unreadable") else f"segment {a['n']} has no video ({a['bytes']} bytes)")
                                    + (f": {a['ended_by']}" if a["ended_by"] not in ("length", "stop") else "")})
             if b and a["end"] is not None and b["start"] > a["end"]:
                 out.append({"from": a["end"], "to": b["start"], "seconds": round(b["start"] - a["end"], 3),
@@ -5332,11 +5338,34 @@ class Segments:
 
     def recorded(self):
         return round(sum((p["end"] or 0) - p["start"] for p in self.parts
-                         if (p.get("bytes") or 0) >= MIN_VIDEO_BYTES), 1)
+                         if (p.get("bytes") or 0) >= MIN_VIDEO_BYTES and not p.get("unreadable")), 1)
+
+    def unreadable(self, parts):
+        """record-fail-loud: the numbers of the segments whose file the target's ffmpeg cannot open, in one shell
+        call. Measured 2026-12-03: a segment cut by a lost driver connection was 20 MB with no moov atom, and the
+        concat of all segments failed on it. A probe that answers nothing leaves every segment in (logged)."""
+        ff = FFMPEG_MAC if self.t.mac else self.t.ffmpeg()
+        if not parts or not ff:
+            return set()
+        test = "-v error -i seg-{n}/recording.mp4 -map 0:v:0 -c copy -frames:v 1 -f null -"
+        nums = [f"{p['n']:03d}" for p in parts]
+        if self.t.mac:
+            r = self.t.sh(f'cd "{self.rec_dir}" && for n in {" ".join(nums)}; do '
+                          f'if {ff} {test.format(n="$n")} >/dev/null 2>&1; then echo "probe $n ok"; '
+                          f'else echo "probe $n bad"; fi; done')
+        else:
+            one = (f'("{self.t.cmd_path(ff)}" {test} >nul 2>&1 && echo probe {{n}} ok || echo probe {{n}} bad)')
+            r = self.t.sh(f'cd /d "{self.t.cmd_path(self.rec_dir)}" && (' +
+                          " & ".join(one.format(n=n) for n in nums) + ")")
+        said = dict((int(m[1]), m[2]) for m in re.finditer(r"probe (\d+) (ok|bad)", r.stdout or ""))
+        if len(said) < len(parts):
+            logger.warning("recording: the readability probe answered for %d of %d segments; the rest stay in",
+                           len(said), len(parts))
+        return {n for n, v in said.items() if v == "bad"}
 
     def join(self):
-        """Concatenate the segments' files into `recording.mp4` in `rec_dir`. A segment with no file is left out
-        (logged); raises when none has one."""
+        """Concatenate the segments' files into `recording.mp4` in `rec_dir`. A segment with no file, and one the
+        target's ffmpeg cannot read, is left out (logged); raises when none is left."""
         have = []
         for p in self.parts:
             p["bytes"] = self.t.size(p["dir"] + self.sep + "recording.mp4")
@@ -5345,10 +5374,16 @@ class Segments:
             else:
                 logger.warning("recording: segment %d has no video (%s); left out", p["n"],
                                f"{p['bytes']} bytes" if p["bytes"] is not None else "no file")
+        bad = self.unreadable(have)
+        for p in have:
+            if p["n"] in bad:
+                p["unreadable"] = "ffmpeg cannot open it: the recorder did not finish the file"
+                logger.warning("recording: segment %d (%d bytes) cannot be read; left out", p["n"], p["bytes"])
+        have = [p for p in have if p["n"] not in bad]
         if not have:
             raise RuntimeError("no segment of the recording has a video: " + ", ".join(
                 f"seg-{p['n']:03d} " + (f"{p['bytes']} bytes" if p["bytes"] is not None else "no file")
-                for p in self.parts))
+                + (", unreadable" if p.get("unreadable") else "") for p in self.parts))
         out = self.rec_dir + self.sep + "recording.mp4"
         # the list names the parts relative to itself: a profile path may hold a character cmd's echo would mangle
         if self.t.mac:
@@ -5364,9 +5399,24 @@ class Segments:
             raise RuntimeError(f"joining the segments failed: {(r.stderr or r.stdout).strip()[-300:]}")
         return out
 
+    def keep(self, rec_rel, local_dir, parts):
+        """record-fail-loud: download `parts`' own files into `local_dir` as seg-NNN.mp4 (seg-NNN.unreadable.mp4 for
+        one ffmpeg cannot open), so the target's copy can go. Returns the local paths, and whether every one came."""
+        got, ok = [], True
+        for p in parts:
+            dst = os.path.join(local_dir, f"seg-{p['n']:03d}" + (".unreadable" if p.get("unreadable") else "") + ".mp4")
+            try:
+                self.t.get(f"{rec_rel}/seg-{p['n']:03d}/recording.mp4", dst)
+                got.append(dst)
+                logger.info("recording: segment %d downloaded to %s", p["n"], dst)
+            except Exception as e:
+                ok = False
+                logger.error("recording: segment %d could not be downloaded: %s", p["n"], e)
+        return got, ok
+
     def summary(self, length=None):
-        s = {"segments": [{k: p.get(k) for k in ("n", "start", "end", "ended_by", "bytes", "stop_failed")
-                           if k != "stop_failed" or p.get(k)} for p in self.parts],
+        s = {"segments": [{k: p.get(k) for k in ("n", "start", "end", "ended_by", "bytes", "unreadable", "stop_failed")
+                           if k not in ("stop_failed", "unreadable") or p.get(k)} for p in self.parts],
              "recorded_seconds": self.recorded(), "gaps": self.gaps()}
         if length is not None:
             s["run_seconds"] = round(length, 1)
@@ -5459,18 +5509,30 @@ def cmd_record(a):
         finally:
             cua.close()
         local = os.path.join(run_dir, f"{a.name or 'screen'}.mp4")
+        joined = False
         try:
             seg.join()
             t.get(f"{rec_rel}/recording.mp4", local)
-        except (RuntimeError, subprocess.CalledProcessError) as e:
+            joined = True
+        except Exception as e:
             logger.error("record: no video: %s", e)
             error = error or f"no video: {e}"
             local = None
-        finally:
+        # record-fail-loud: the video is kept either way. A failed join or download brings the segments' own files
+        # here; an unreadable segment comes too (a repair tool may save it). Only then the target's copy goes.
+        save = [p for p in seg.parts if (p.get("bytes") or 0) >= MIN_VIDEO_BYTES and (not joined or p.get("unreadable"))]
+        files, all_here = seg.keep(rec_rel, run_dir, save)
+        if files:
+            summary["segment_files"] = files
+        if all_here:
             if t.mac:
                 t.sh(f'rm -rf "$HOME/{rec_rel}"')      # the whole screen: no copy stays on the target
             else:
                 t.sh(f'rmdir /s /q "%USERPROFILE%\\{rec_rel.replace(chr(47), chr(92))}"')
+        else:
+            summary["kept_on_target"] = rec_dir
+            logger.error("record: not every segment came down; the recording stays on the target in %s", rec_dir)
+            error = error or f"segments not downloaded; the recording stays on the target in {rec_dir}"
     except Exception as e:
         error = error or f"{type(e).__name__}: {e}"
         logger.error("record: %s", error)
@@ -8918,6 +8980,62 @@ def selftest_record():
             else:
                 assert "no new connection" in summary["error"] and summary["video"] is None, summary
                 assert summary["error"].count("no segment") == 0, summary      # the first reason is kept
+        # record-fail-loud (measured 2026-12-03): the lost connection left seg-001 at 20 MB with no moov atom, the
+        # concat failed on it, and the cleanup deleted the good segments. Now the probe leaves it out; when the join
+        # fails anyway, the segments come down, and the target's folder goes only when every one came
+        Target.size = lambda self, path: 20_000_000 if "seg-001" in path else MIN_VIDEO_BYTES * 10
+        for case in ("unreadable", "join fails", "download fails"):
+            calls.clear(); cmds.clear()
+            state = {"alive": True, "revived": 0}
+            class LostCua(FakeCua):
+                def call(self, tool, args, **kw):
+                    calls.append((tool, args))
+                    if tool == "start_recording" and not state["revived"]:
+                        state["alive"] = False
+                    return {}, ""
+                def alive(self):
+                    return state["alive"]
+                def revive(self):
+                    state["alive"], state["revived"] = True, state["revived"] + 1
+            globals()["Cua"] = LostCua
+            def sh(self, cmd, check=False, input=None, case=case):
+                cmds.append(cmd)
+                if "probe" in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, "probe 001 bad\nprobe 002 ok\n", "")
+                fail = "-f concat" in cmd and case != "unreadable"
+                return subprocess.CompletedProcess(cmd, 1 if fail else 0, "", "concat failed" if fail else "")
+            def get(self, rel, local, case=case):
+                if case == "download fails" and "seg-002" in rel:
+                    raise subprocess.CalledProcessError(1, "scp")
+                open(local, "wb").write(b"mp4")
+            Target.sh, Target.get = sh, get
+            with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(open(os.devnull, "w")), \
+                    contextlib.redirect_stderr(open(os.devnull, "w")):
+                globals()["RUNS"], runs = d, globals()["RUNS"]
+                try:
+                    rc = cmd_record(argparse.Namespace(host="rec@mac", seconds=1, until_file=None, name="mac"))
+                    summary = json.load(open(glob_one(d, "summary.json")))
+                finally:
+                    globals()["RUNS"] = runs
+            names = [os.path.basename(f) for f in summary.get("segment_files", [])]
+            removed = any(c.startswith("rm -rf") for c in cmds)
+            assert rc == 1 and summary["segments"][0]["unreadable"], (case, summary)
+            if case == "unreadable":
+                concat = next(c for c in cmds if "-f concat" in c)
+                assert "seg-002" in concat and "seg-001" not in concat, concat
+                assert summary["video"] and names == ["seg-001.unreadable.mp4"] and removed, (case, summary, cmds)
+                assert summary["gaps"][0]["why"].startswith("segment 1 cannot be read (20000000 bytes"), summary
+                assert summary["recorded_seconds"] == summary["segments"][1]["end"] - summary["segments"][1]["start"]
+            elif case == "join fails":
+                assert summary["video"] is None and "concat failed" in summary["error"], summary
+                assert names == ["seg-001.unreadable.mp4", "seg-002.mp4"] and removed, (case, summary)
+                assert "kept_on_target" not in summary, summary
+            else:
+                assert names == ["seg-001.unreadable.mp4"] and not removed, (case, summary, cmds)
+                assert summary["kept_on_target"].startswith("/Users/me/desktape/rec/"), summary
+                assert "stays on the target" in summary["error"] or "concat failed" in summary["error"], summary
+        Target.sh = lambda self, cmd, check=False, input=None: cmds.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", "")
+        Target.get = lambda self, rel, local: open(local, "wb").write(b"mp4")
         globals()["Cua"] = FakeCua
         Target.size = lambda self, path: MIN_VIDEO_BYTES
         # a call on a closed connection is audited, and surfaces as DriverGone

@@ -958,6 +958,26 @@ python3 desktape.py wait --window <open window> --for '{label: no-such-xyz}' --t
 | `wait --gone` for an absent element | ok at the first poll, 1.5 s |
 | `wait --for` an absent element, `--timeout 30s`, `--every 10` | 3 polls in 24 s, exit 1; one poll on its own connection takes about 2–3 s |
 
+## 2026-12-03: an unreadable segment is left out of the join (`record-fail-loud` 2.1)
+
+**Machines:** a Windows 11 test PC (Windows 10.0.26200, ffmpeg 9.0.1 full build from winget), driven over SSH from
+the Linux controller; the files were made on the controller with ffmpeg 8.0.1.
+
+```bash
+ffmpeg -f lavfi -i testsrc=size=320x240:rate=10 -t 3 -c:v libx264 seg-002/recording.mp4   # a good file, 14 819 bytes
+head -c 13000 seg-002/recording.mp4 > seg-001/recording.mp4                                # cut before its moov atom
+# both copied into a scratch folder under the target's home, then Segments.unreadable() on that folder
+```
+
+| What | Result |
+|---|---|
+| ffmpeg on the cut file | "moov atom not found", exit non-zero |
+| `Segments.unreadable` on the target, one cmd line for both files | `{1}`: segment 1 unreadable, segment 2 readable |
+| the scratch folder afterwards | removed |
+
+The cause it guards against was reported from a real take on the same kind of machine: segment 1 ended by a lost
+driver connection at 104 s with a 20 MB file and no moov atom, and the join of six segments failed on it.
+
 ## Not tested yet
 
 - Cowork: desktape inside a Cowork session, in the cloud or on the user's own computer.

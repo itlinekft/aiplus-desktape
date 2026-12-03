@@ -262,6 +262,10 @@ Measured on the Hungarian build 26300 VM while writing `windows/setup-target.ps1
   once, records on in a new segment, and logs the free commit at its start. Measured 2026-11-24, Windows 11 VM, Cua
   Driver 0.55.0, ffmpeg 9.0.2. Before a long take on a busy machine, check the free commit
   (`Get-CimInstance Win32_OperatingSystem` → `FreeVirtualMemory`) and restart a daemon that has grown large.
+- **A driver connection lost mid-take leaves an unfinished video.** The driver's ffmpeg was cut off without writing
+  its index: a 20 MB `recording.mp4` with no moov atom, which ffmpeg cannot open ("moov atom not found"), so a size
+  check alone takes it for video and the concat of all segments fails on it. desktape probes each segment with
+  ffmpeg before the join and leaves out one it cannot open. Seen 2026-12-03 on a Windows 11 test PC.
 - **A user name with an accent comes back mangled from cmd over SSH.** `echo %USERPROFILE%` answered in the console's
   code page, decoded as U+FFFD; a path spelt out with it in a cmd line was "not found", and the driver, given it,
   made a new folder by that wrong name and recorded there. desktape reads the profile as UTF-8 through PowerShell
