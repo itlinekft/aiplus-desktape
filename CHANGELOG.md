@@ -6,6 +6,10 @@ The plugin's versions, newest first ([Keep a Changelog](https://keepachangelog.c
 ## [Unreleased]
 
 ### Fixed
+- **Ctrl+V or Cmd+V in the panel pastes your own clipboard on the target** (`panel-paste`): the page sent the key
+  combination to the target, so the target pasted its own clipboard and a password copied on the controller never
+  arrived. The text of the browser's paste event is now typed on the target like typed keys (redacted in the audit,
+  only its length shown); with nothing on your clipboard the keys go to the target as before. Reload the page.
 - **A segment ffmpeg cannot open no longer costs the rest of the take** (`record-fail-loud` 2.1–2.2): a lost driver
   connection left a 20 MB segment with no moov atom; the concat failed on it, and the cleanup deleted the target's
   folder with 18 minutes of good segments in it. Each segment is now probed before the join and an unreadable one is

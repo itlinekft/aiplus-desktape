@@ -112,6 +112,8 @@
 </style>
 </head>
 <body>
+<textarea id="pastebox" tabindex="-1" aria-hidden="true" autocomplete="off"
+  style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0"></textarea>
 <header>
   <h1>desktape</h1>
   <nav>
@@ -162,7 +164,8 @@ const HU = {
   overrideAsk: "A gép most foglalt ({why}). Beavatkozol? A futó munka tovább fut, az inputjaid is a gépre mennek, és semmi nem lesz elengedve.",
   overrideHint: "a Beavatkozás gombbal be tudsz kattintani", ctloverride: "beavatkozás (a gép foglalva volt)",
   bookedBy: "{label} foglalta {until}-ig", cmds: "parancs", kEsc: "Esc", kStart: "Start", kAltTab: "Alt+Tab",
-  hold: "használja", now: "most", badCount: "gépen gond van"
+  hold: "használja", now: "most", badCount: "gépen gond van",
+  pasted: "Beillesztve: {n} karakter a vágólapodról", pasteLong: "Túl hosszú a vágólap szövege ({n} karakter, legfeljebb {max})"
 };
 const EN = {
   status: "Status", cctv: "Live screens", cols: "Columns", fps: "Frames/s", solofps: "Zoomed", size: "Size",
@@ -184,7 +187,8 @@ const EN = {
   overrideAsk: "The machine is blocked right now ({why}). Override? The running work continues, your input goes to the machine too, and nothing is released.",
   overrideHint: "the Override button lets you click in anyway", ctloverride: "override (the machine was blocked)",
   bookedBy: "booked by {label} until {until}", cmds: "commands", kEsc: "Esc", kStart: "Start", kAltTab: "Alt+Tab",
-  hold: "holds it", now: "now", badCount: "machines need a look"
+  hold: "holds it", now: "now", badCount: "machines need a look",
+  pasted: "Pasted {n} characters from your clipboard", pasteLong: "The clipboard text is too long ({n} characters, at most {max})"
 };
 const params = new URLSearchParams(location.search);
 const lang = params.get("lang") || ((navigator.language || "hu").toLowerCase().startsWith("hu") ? "hu" : "en");
@@ -561,6 +565,7 @@ function cctvLoop() {
 }
 
 /* ---- manual control (panel-control D1): input on the frame goes to the machine ---- */
+const PASTE_MAX = 5000;
 const KEYMAP = {Enter: "return", Tab: "tab", Escape: "escape", Backspace: "backspace", Delete: "delete",
   ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Home: "home", End: "end",
   PageUp: "pageup", PageDown: "pagedown"};
@@ -670,11 +675,42 @@ const control = {
     clearTimeout(this.textTimer);
     if (this.text) { const text = this.text; this.text = ""; this.send(n, {op: "type", text}); }
   },
+  /* panel-paste D1: Ctrl+V or Cmd+V pastes the PERSON's clipboard on the target. The keydown is let through to a
+     hidden field, so the browser's own paste event carries the text (no clipboard permission, plain http too); the
+     text is typed on the target like typed keys, redacted in the audit and never shown on the page. With no text on
+     the person's clipboard, or no paste event, the keys go to the target as before (its own clipboard). */
+  pasting: null,
+  pasteArm(n, e) {
+    this.flush(n);
+    const box = $("pastebox"), keys = [e.ctrlKey && "ctrl", e.metaKey && "cmd", "v"].filter(Boolean);
+    if (this.pasting) clearTimeout(this.pasting.timer);
+    this.pasting = {n, keys, back: document.activeElement, timer: setTimeout(() => this.pasteDone(null), 500)};
+    box.value = ""; box.focus({preventScroll: true});
+  },
+  pasteDone(text) {
+    const p = this.pasting;
+    if (!p) return;
+    clearTimeout(p.timer); this.pasting = null;
+    const box = $("pastebox");
+    box.value = "";
+    if (document.activeElement === box) { box.blur(); if (p.back && p.back !== box && p.back.focus) p.back.focus({preventScroll: true}); }
+    if (this.on !== p.n) return;
+    const chars = Array.from((text || "").replace(/\r\n?/g, "\n"));      // code points: the server counts them so
+    if (!chars.length) { this.send(p.n, {op: "hotkey", keys: p.keys}); return; }
+    if (chars.length > PASTE_MAX) { toast(p.n, fill(T.pasteLong, {n: chars.length, max: PASTE_MAX}), 6000); return; }
+    for (let i = 0; i < chars.length; i += 500) this.send(p.n, {op: "type", text: chars.slice(i, i + 500).join("")});
+    toast(p.n, fill(T.pasted, {n: chars.length}));
+  },
   key(e) {
     const n = this.on;
     if (!n || solo !== n) return false;
     const altGr = e.getModifierState && e.getModifierState("AltGraph");
     if (["Control", "Alt", "Shift", "Meta", "AltGraph", "CapsLock"].includes(e.key)) return true;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !altGr && (e.key === "v" || e.key === "V" || e.code === "KeyV")) {
+      if (e.repeat) return true;               // a held Ctrl+V pastes once
+      this.pasteArm(n, e);
+      return "paste";                          // the default is kept: it is what fires the paste event
+    }
     if ((e.ctrlKey || e.altKey || e.metaKey) && !altGr) {
       const k = e.key.length === 1 ? e.key.toLowerCase() : KEYMAP[e.key];
       if (!k || !/^([a-z0-9]|return|tab|escape|backspace|delete|up|down|left|right|home|end|pageup|pagedown|f\d+)$/.test(k)) return true;
@@ -729,10 +765,17 @@ document.addEventListener("fullscreenchange", () => {
 });
 window.addEventListener("resize", () => { if (document.body.classList.contains("cctv")) layout(); });
 document.addEventListener("keydown", e => {
-  if (control.on && control.key(e)) { e.preventDefault(); e.stopPropagation(); return; }
+  const k = control.on && control.key(e);
+  if (k === "paste") { e.stopPropagation(); return; }
+  if (k) { e.preventDefault(); e.stopPropagation(); return; }
   if (e.target.closest && e.target.closest("select,input")) return;
   if (e.key === "Escape" && solo) { leaveSolo(); return; }
   if (e.key === "f" && document.body.classList.contains("cctv")) $("fsbtn").click();
+}, true);
+document.addEventListener("paste", e => {        // panel-paste D1: the text of the Ctrl/Cmd+V armed above
+  if (!control.pasting) return;
+  e.preventDefault(); e.stopPropagation();
+  control.pasteDone(e.clipboardData ? e.clipboardData.getData("text/plain") : "");
 }, true);
 window.addEventListener("hashchange", view);
 window.addEventListener("pagehide", () => {

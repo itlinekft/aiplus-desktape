@@ -8378,6 +8378,7 @@ def selftest_booking_panel():
             try:
                 page = urllib.request.urlopen(url + "/").read().decode()
                 assert st.token in page and "__PANEL_TOKEN__" not in page
+                assert 'addEventListener("paste"' in page and 'id="pastebox"' in page    # panel-paste
                 post = lambda hdr: urllib.request.Request(url + "/control/box", data=b'{"op": "start"}', method="POST",
                                                           headers={"Content-Type": "application/json", **hdr})
                 for hdr in ({}, {"X-Panel-Token": "wrong"}, {"X-Panel-Token": st.token, "Origin": "http://evil.example"}):
