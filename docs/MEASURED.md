@@ -995,6 +995,7 @@ macOS binding.
 | `check_value {role: Edit, prefix: 'accounts.google.com/v3/signin/identifier?'}` | FAILED: "2 Edit elements are at the top": the address bar and the page's e-mail field sit at the same depth |
 | a page's `<input type=password>` (a local test page) | `role: Edit`, `subrole: AXSecureTextField`, no `is_password`; `look` showed a plain `Edit "Jelszo" [actions=[press]]` |
 | `set {label: Jelszo, role: Edit, env: …, secret: true, password: true}` on it | FAILED: "not reported as a password field, so nothing was sent" (fixed in `mac-password-subrole`: the subrole now counts) |
+| the same after `mac-password-subrole` (345d768), and on a plain `Edit "Sima"` beside it | `look`: `Edit "Jelszo" (press, password)`, `Edit "Sima" (press)`; the set on Jelszo ok (value sent); on Sima FAILED "not reported as a password field, so nothing was sent" |
 | window titles as `list_windows` and `focus` see them | Hungarian (`hl=hu`): `Bejelentkezés – Google-fiók` (an en dash, U+2013); English (`hl=en`): `Sign in - Google Accounts` (a hyphen); `focus: {title: <that>, app: "Google Chrome"}` ok; the tree's Window line adds ` - Google Chrome`, and a title with that suffix is NOT found by `focus` |
 | `https://accounts.google.com/v3/signin/challenge/pwd?hl=hu` opened directly | Error 400: the password page is reached only through the sign-in flow |
 
