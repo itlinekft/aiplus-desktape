@@ -1829,8 +1829,9 @@ def mac_values(text, elements):
 
 def is_password(e):
     """driver-054 D5: the driver reports this element as a password field (UIA IsPassword, cua-driver 0.54.0+).
-    Absent is not a yes."""
-    return e.get("is_password", e.get("isPassword")) is True
+    Absent is not a yes. mac-password-subrole: the macOS driver reports a web password input only as the subrole
+    AXSecureTextField (measured 2026-12-03, Chrome 158, Cua Driver 0.55.0)."""
+    return e.get("is_password", e.get("isPassword")) is True or e.get("subrole") == "AXSecureTextField"
 
 
 PASSWORD_MARK = re.compile(r"[\[ ]password(=yes)?[ \]]")
@@ -9763,6 +9764,9 @@ def selftest():
     marked = mark_passwords(tree, [{"element_index": 3, "is_password": True}, {"element_index": 4, "is_password": False}])
     assert '[3] Edit "Jelszó" [password=yes id=jelszo' in marked and '[4] Edit "Email"' in marked.splitlines()[2], marked
     assert mark_passwords('  - [4] Edit "P"', [{"element_index": 4, "isPassword": True}]) == '  - [4] Edit "P" [password=yes]'
+    assert mark_passwords('  - [10] Edit "Jelszo" [actions=[press]]', [{"element_index": 10, "subrole": "AXSecureTextField"}]) == \
+        '  - [10] Edit "Jelszo" [password=yes actions=[press]]'        # mac-password-subrole
+    assert is_password({"subrole": "AXSecureTextField"}) and not is_password({"subrole": "AXTextField"}) and not is_password({})
     own = '  - [18] Edit "Jelszo" [id=p password actions=[set_value,text]]'     # as 0.55.0 writes it (measured)
     assert mark_passwords(own, [{"element_index": 18, "is_password": True}]) == own
     assert compact([own]) == ['Edit "Jelszo" (set_value,text, password)']

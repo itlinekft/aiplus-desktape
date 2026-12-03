@@ -6,6 +6,9 @@ The plugin's versions, newest first ([Keep a Changelog](https://keepachangelog.c
 ## [Unreleased]
 
 ### Fixed
+- **A password field on a Mac counts as one** (`mac-password-subrole`): the macOS driver reports a web
+  `<input type=password>` only by its subrole `AXSecureTextField`, so `password: true` refused every Mac password
+  field and `look` did not mark it. The subrole now counts like `is_password`.
 - **Ctrl+V or Cmd+V in the panel pastes your own clipboard on the target** (`panel-paste`): the page sent the key
   combination to the target, so the target pasted its own clipboard and a password copied on the controller never
   arrived. The text of the browser's paste event is now typed on the target like typed keys (redacted in the audit,

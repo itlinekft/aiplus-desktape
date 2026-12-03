@@ -96,6 +96,21 @@ Measured: 2026-10-25, macOS 26.4, Cua Driver 0.34.1.
 
 Measured: 2026-10-25, macOS 26.4, Claude Desktop.
 
+## Chrome: no page address, a password input by its subrole
+
+- A shown Chrome window's `WebArea` has no value: the driver gives no page address at all, even with
+  `--force-renderer-accessibility`. There is no `Document`/`RootWebArea` as on Windows, so `check_value` on the page
+  cannot pass on a Mac. The only address is the address bar's `Edit` value, without the scheme, at the same depth as
+  the page's own fields.
+- A web password input is `Edit` with `subrole: AXSecureTextField` and no `is_password`; desktape counts the subrole
+  as a password field (`mac-password-subrole`).
+- The window title is the page title alone (`Bejelentkezés – Google-fiók`, an en dash); the tree's Window line adds
+  ` - Google Chrome`, which `focus` does not match. The program for `focus: {app: …}` is `Google Chrome`.
+- A second Chrome beside a person's own: `open -na "Google Chrome" --args --user-data-dir=<scratch>`; quit it by its
+  own pid, never by name.
+
+Measured: 2026-12-03, macOS 26.4, Chrome 158, Cua Driver 0.55.0.
+
 ## Claude Desktop: an artifact's connector consent card is in the tree
 
 An artifact that asks for an MCP connector shows Claude Desktop's own card inside the artifact view, „This artifact

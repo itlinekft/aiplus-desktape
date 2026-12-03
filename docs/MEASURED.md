@@ -978,6 +978,29 @@ head -c 13000 seg-002/recording.mp4 > seg-001/recording.mp4                     
 The cause it guards against was reported from a real take on the same kind of machine: segment 1 ended by a lost
 driver connection at 104 s with a 20 MB file and no moov atom, and the join of six segments failed on it.
 
+## 2026-12-03: a shown Chrome window on a Mac: the page address, a password input, the window titles
+
+**Machine:** the Mac mini (macOS 26.4, arm64), Cua Driver 0.55.0, Google Chrome 158.0.8127.108 started as a second
+instance with a throwaway profile (`open -na "Google Chrome" --args --user-data-dir=<scratch> --no-first-run`), its
+window shown and in front; read only, no credential typed. Asked by a credential-fill project before it writes a
+macOS binding.
+
+| What | Result |
+|---|---|
+| the web area of a shown window (Google's sign-in page, and its Error 400 page) | `WebArea "<page title>"`, the page's children in the tree; the driver's element has no `value` and no URL field of any name |
+| `check_value {role: WebArea, prefix: 'https://accounts.google.com/'}` | FAILED: "the top WebArea … reports no value" |
+| `check_value {role: Document, id: RootWebArea, prefix: …}` | FAILED: "no Document with id 'RootWebArea'" (the Mac tree has no Document role) |
+| the same two with Chrome restarted with `--force-renderer-accessibility` | both FAILED the same way; still no value on the web area |
+| the address bar | `Edit "Address and search bar"` with the address as its value, without the scheme (`accounts.google.com/v3/signin/identifier?hl=hu&flowName=…`); no id |
+| `check_value {role: Edit, prefix: 'accounts.google.com/v3/signin/identifier?'}` | FAILED: "2 Edit elements are at the top": the address bar and the page's e-mail field sit at the same depth |
+| a page's `<input type=password>` (a local test page) | `role: Edit`, `subrole: AXSecureTextField`, no `is_password`; `look` showed a plain `Edit "Jelszo" [actions=[press]]` |
+| `set {label: Jelszo, role: Edit, env: …, secret: true, password: true}` on it | FAILED: "not reported as a password field, so nothing was sent" (fixed in `mac-password-subrole`: the subrole now counts) |
+| window titles as `list_windows` and `focus` see them | Hungarian (`hl=hu`): `Bejelentkezés – Google-fiók` (an en dash, U+2013); English (`hl=en`): `Sign in - Google Accounts` (a hyphen); `focus: {title: <that>, app: "Google Chrome"}` ok; the tree's Window line adds ` - Google Chrome`, and a title with that suffix is NOT found by `focus` |
+| `https://accounts.google.com/v3/signin/challenge/pwd?hl=hu` opened directly | Error 400: the password page is reached only through the sign-in flow |
+
+Not measured: Google's own password page (it needs an account typed on the e-mail page first), Chrome's look with a
+signed-in profile.
+
 ## Not tested yet
 
 - Cowork: desktape inside a Cowork session, in the cloud or on the user's own computer.
