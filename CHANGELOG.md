@@ -5,6 +5,8 @@ The plugin's versions, newest first ([Keep a Changelog](https://keepachangelog.c
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-04
+
 ### Added
 - **`look --window` takes the focus forms** (`win-hotkey-guard`): `--window '{"title": " - Google Chrome", "suffix":
   true, "app": "chrome"}'` reads a browser window whose page title is not known; the header shows the title found.
