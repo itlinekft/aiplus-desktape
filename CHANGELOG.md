@@ -5,6 +5,8 @@ The plugin's versions, newest first ([Keep a Changelog](https://keepachangelog.c
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-04
+
 ### Added
 - **`check_value: {address_bar: true, prefix}` checks a page's address on a Mac** (`mac-address-bar`): Chrome on a
   Mac gives the page no address, so the `role` form could not pass there. This form reads the browser's address bar:
