@@ -1002,6 +1002,27 @@ macOS binding.
 Not measured: Google's own password page (it needs an account typed on the e-mail page first), Chrome's look with a
 signed-in profile.
 
+## 2026-12-04: Chrome's address bar on a Mac, and a page that draws a fake one (`mac-address-bar`)
+
+**Machine:** the Mac mini (macOS 26.4, arm64), Cua Driver 0.55.0, Google Chrome 158 as a second instance with a
+throwaway profile (`open -na "Google Chrome" --args --user-data-dir=<scratch> --no-first-run --new-window <url>`),
+quit by its own pid afterwards. Read only; nothing typed. Asked by a credential-fill project after the owner accepted
+a scheme-less address check on a Mac.
+
+| What | Result |
+|---|---|
+| where the bar sits | `Window` > `Group` > (a level the driver does not print) > `Edit "Address and search bar"`, beside `Back`, `Reload`, the site button; no `Toolbar` line above it. The page is `WebArea` one level higher than the bar, and the page's fields are at the bar's depth |
+| a local page with `<div role=toolbar>` holding `<input aria-label="Address and search bar" value=…>` | `WebArea` > `Toolbar "Fake toolbar"` > `Edit "Address and search bar"`, inside the web area; the real bar showed `/tmp/dt-spoof.html` (a file address, no scheme either) |
+| an https page (`https://example.com/path?q=1`) | bar `example.com/path?q=1`, the site button `View site information` |
+| an http page (`http://neverssl.com/`) | bar `neverssl.com` (no scheme and no trailing `/`), the site button `Not Secure` |
+| Chrome's "This site doesn't support a secure connection" page | its own window with no address bar |
+| `act '{focus: {title: Example Domain, app: Google Chrome}}' '{check_value: {address_bar: true, prefix: "https://example.com/path?"}}'` | ok, logged "compared without the scheme: the bar shows none" |
+| the same on the fake-bar page | FAILED: "the address bar of 'spooftest' shows '/tmp/dt-spoof.html', which does not start with …" |
+| `prefix: "https://neverssl.com/"` on the http root page | FAILED: the bar shows `neverssl.com` with no `/` |
+
+Not measured: Google's password page itself in a signed-in profile, a find bar open beside the address bar (the step
+then fails as "2 Edit elements are outside the page"), Chrome with "Always show full URLs".
+
 ## Not tested yet
 
 - Cowork: desktape inside a Cowork session, in the cloud or on the user's own computer.

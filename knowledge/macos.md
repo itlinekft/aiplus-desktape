@@ -102,6 +102,11 @@ Measured: 2026-10-25, macOS 26.4, Claude Desktop.
   `--force-renderer-accessibility`. There is no `Document`/`RootWebArea` as on Windows, so `check_value` on the page
   cannot pass on a Mac. The only address is the address bar's `Edit` value, without the scheme, at the same depth as
   the page's own fields.
+- `check_value: {address_bar: true, prefix: "https://host/path?"}` checks the address bar instead: the one `Edit` outside
+  the `WebArea`. A page's own fake bar (an ARIA toolbar with a field labelled like the bar) is inside the web area and
+  does not count (measured 2026-12-04). The bar shows no scheme for https or http, so the scheme is not compared; the
+  prefix must name the host and its `/`. Chrome's program for `focus: {app: …}` is `Google Chrome`; `app: chrome`
+  matches only on Windows.
 - A web password input is `Edit` with `subrole: AXSecureTextField` and no `is_password`; desktape counts the subrole
   as a password field (`mac-password-subrole`).
 - The window title is the page title alone (`Bejelentkezés – Google-fiók`, an en dash); the tree's Window line adds

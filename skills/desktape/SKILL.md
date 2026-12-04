@@ -175,7 +175,9 @@ desktape handover --to PROJECT                               # give your booking
   target wait (the wait line says `exclusive`).
 - Before a secret goes into a web page, check the page's address in the same `act`:
   `check_value: {role: Document, id: RootWebArea, prefix: "https://host/path?"}` (the browser's own value of the
-  top page, not the title or the page text); it stops the steps after it when the address does not start so.
+  top page, not the title or the page text); it stops the steps after it when the address does not start so. Chrome
+  on a Mac has no page address: there use `check_value: {address_bar: true, prefix: "https://host/path?"}` (the
+  browser's own bar, outside the page; the scheme is not shown, so not compared) and `focus: {app: "Google Chrome"}`.
 - A command that is already running is never cut off when a booking starts; a command started 15 min before
   another project's booking gets a warning: finish before it.
 - **The panel:** `desktape panel` serves http://127.0.0.1:8645/ with every machine's holder, bookings and recent commands,

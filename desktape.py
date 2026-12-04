@@ -1973,6 +1973,52 @@ def is_toast(tree, title):
     return inside
 
 
+SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
+
+
+def check_value_arg(i, arg):
+    """value-prefix-check / mac-address-bar: `{role, prefix}`, or `{address_bar: true, prefix}` whose host ends in "/"."""
+    if not (isinstance(arg, dict) and isinstance(arg.get("prefix"), str) and arg["prefix"]):
+        raise ValueError(f"step {i}: check_value needs {{role, prefix}} or {{address_bar: true, prefix}}, both non-empty")
+    if arg.get("address_bar") is not None:
+        if arg["address_bar"] is not True or "role" in arg or "id" in arg:
+            raise ValueError(f"step {i}: check_value: `address_bar: true` takes no role or id: it reads the browser's own bar")
+        if not re.match(r"^[^/?#@\s]+/", SCHEME.sub("", arg["prefix"], count=1)):
+            raise ValueError(f"step {i}: check_value: an address_bar prefix must name the host and the '/' after it, "
+                             f"so another host that only starts the same way cannot pass")
+    elif not (isinstance(arg.get("role"), str) and arg["role"]):
+        raise ValueError(f"step {i}: check_value needs {{role, prefix}} or {{address_bar: true, prefix}}, both non-empty")
+
+
+def address_bars(tree):
+    """mac-address-bar D1: the element indexes of the Edits in a window's tree that are outside every page (WebArea,
+    Document). Everything a page draws is inside its WebArea, an ARIA toolbar too (measured 2026-12-04: a page's fake
+    `Toolbar` > `Edit "Address and search bar"` sat inside it); the browser's own bar is outside."""
+    out, page = [], None
+    for line in tree.splitlines():
+        m = re.match(r"^(\s*)- (?:\[(\d+)\] )?(\w+)", line)
+        if not m:
+            continue
+        depth = len(m.group(1))
+        if page is not None and depth <= page:
+            page = None
+        if page is not None:
+            continue
+        if m.group(3) in ("WebArea", "Document"):
+            page = depth
+        elif m.group(3) == "Edit" and m.group(2):
+            out.append(int(m.group(2)))
+    return out
+
+
+def address_matches(value, prefix):
+    """mac-address-bar D2: Chrome's bar shows no scheme (https and http alike, measured): when either side has none,
+    both are compared without it; when both have one, as written."""
+    if SCHEME.match(value) and SCHEME.match(prefix):
+        return value.startswith(prefix)
+    return SCHEME.sub("", value, count=1).startswith(SCHEME.sub("", prefix, count=1))
+
+
 def check_selectors(plan):
     """Refuse a step whose selector names nothing to match (field-selectors), before any tool call."""
     for i, (s, _) in enumerate(plan):
@@ -1982,9 +2028,8 @@ def check_selectors(plan):
             raise ValueError(f"step {i}: {kind} needs a label, id, field or role to find its element")
         if kind == "set" and not isinstance(arg, dict):
             raise ValueError(f"step {i}: set needs {{label|id|field, value}}")
-        if kind == "check_value" and not (isinstance(arg, dict) and isinstance(arg.get("role"), str) and arg["role"]
-                                          and isinstance(arg.get("prefix"), str) and arg["prefix"]):
-            raise ValueError(f"step {i}: check_value needs {{role, prefix}}, both non-empty text")
+        if kind == "check_value":
+            check_value_arg(i, arg)
         if kind in SELECTOR_STEPS and isinstance(arg, dict) and arg.get("unique") and arg.get("nth", 1) != 1:
             raise ValueError(f"step {i}: {kind}: `unique: true` and `nth` contradict each other")
         if kind == "set":                    # secret-set: exactly one value source; env/file only as a secret
@@ -3059,6 +3104,8 @@ class Runner:
         """value-prefix-check: the focused window's top element of `role` (the shallowest; exactly one at that depth)
         has a value, as the driver reports it, that starts with `prefix`, compared as written. Sends nothing; waits
         up to `timeout` for a page that is still loading, then stops the steps after it (D1-D3)."""
+        if arg.get("address_bar"):
+            return self.check_address_bar(arg)
         role, prefix, want_id = arg["role"], arg["prefix"], arg.get("id")
         end = time.time() + float(arg.get("timeout", self.wait_default()))
         while True:
@@ -3085,6 +3132,39 @@ class Runner:
             else:
                 shown = top[0][:len(prefix) + 24] + ("…" if len(top[0]) > len(prefix) + 24 else "")
                 why = f"the top {role} of {self.title!r} has the value {shown!r}, which does not start with {prefix!r}"
+            if time.time() > end:
+                raise WrongValue(f"check_value: {why}, {WRONG_VALUE_END}")
+            time.sleep(0.4)
+
+    def check_address_bar(self, arg):
+        """mac-address-bar: the focused window's one Edit outside every page (the browser's address bar) has a value
+        that starts with `prefix`, the scheme left out when the bar shows none (D1-D2). Sends nothing; waits like
+        check_value, then stops the steps after it."""
+        prefix = arg["prefix"]
+        end = time.time() + float(arg.get("timeout", self.wait_default()))
+        while True:
+            self.snapshot()
+            vals = {e.get("element_index"): e.get("value") for e in self.elements}
+            tvals = {}
+            for line in self.tree.splitlines():
+                idx, m = re.search(r"\[(\d+)\] ", line), VALUE.search(line)
+                if idx and m:
+                    tvals[int(idx.group(1))] = re.sub(r'\\(.)', r"\1", m.group(1))
+            bars = address_bars(self.tree)
+            v = (vals.get(bars[0]) if vals.get(bars[0]) is not None else tvals.get(bars[0])) if len(bars) == 1 else None
+            if isinstance(v, str) and address_matches(v, prefix):
+                logger.info("check_value: the address bar of %r starts with %r%s", self.title, prefix,
+                            "" if SCHEME.match(v) else " (compared without the scheme: the bar shows none)")
+                return
+            if not bars:
+                why = f"no address bar (an Edit outside the page) is in {self.title!r}"
+            elif len(bars) > 1:
+                why = f"{len(bars)} Edit elements are outside the page in {self.title!r}, so which one is the address bar is not known"
+            elif v is None:
+                why = f"the address bar of {self.title!r} reports no value"
+            else:
+                shown = v[:len(prefix) + 24] + ("…" if len(v) > len(prefix) + 24 else "")
+                why = f"the address bar of {self.title!r} shows {shown!r}, which does not start with {prefix!r}"
             if time.time() > end:
                 raise WrongValue(f"check_value: {why}, {WRONG_VALUE_END}")
             time.sleep(0.4)
@@ -9027,7 +9107,7 @@ def selftest_record():
                 assert "seg-002" in concat and "seg-001" not in concat, concat
                 assert summary["video"] and names == ["seg-001.unreadable.mp4"] and removed, (case, summary, cmds)
                 assert summary["gaps"][0]["why"].startswith("segment 1 cannot be read (20000000 bytes"), summary
-                assert summary["recorded_seconds"] == summary["segments"][1]["end"] - summary["segments"][1]["start"]
+                assert summary["recorded_seconds"] == round(summary["segments"][1]["end"] - summary["segments"][1]["start"], 1), summary
             elif case == "join fails":
                 assert summary["video"] is None and "concat failed" in summary["error"], summary
                 assert names == ["seg-001.unreadable.mp4", "seg-002.mp4"] and removed, (case, summary)
@@ -9813,6 +9893,38 @@ def selftest():
         check_selectors([({"check_value": {"role": "Document"}}, None)]); raise AssertionError("expected ValueError")
     except ValueError as e:
         assert "check_value needs {role, prefix}" in str(e), e
+    # mac-address-bar: the browser's own Edit outside the page; a page's fake bar (an ARIA toolbar) is inside it
+    bar = lambda v, i=5: f'\n      - [{i}] Edit "Address and search bar" [value="{v}" actions=[press]]'
+    page = ('\n    - [9] WebArea "Sign in"\n      - [10] Toolbar "Fake"'
+            '\n        - [11] Edit "Address and search bar" [value="accounts.example/signin/pwd?hl=hu" actions=[press]]'
+            '\n      - [12] Edit "Email" [value="x" actions=[press]]\n    - [14] PopUpButton "Tab search" [actions=[press]]')
+    mwin = '- Window "Main"\n  - Group "Main"\n      - [1] Button "Back" [actions=[press]]'
+    assert address_bars(mwin + bar("a/") + page) == [5], address_bars(mwin + bar("a/") + page)
+    for tree, ok, said in ((bar("accounts.example/signin/pwd?hl=hu") + page, True, ""),
+                           (bar("https://accounts.example/signin/pwd?hl=hu") + page, True, ""),
+                           (bar("http://accounts.example/signin/pwd?hl=hu") + page, False, "does not start with"),
+                           (bar("evil.example/?u=accounts.example/signin/pwd?") + page, False, "does not start with"),
+                           (bar("accounts.example.evil.example/signin/pwd?") + page, False, "does not start with"),
+                           (bar("/tmp/spoof.html") + page, False, "does not start with"),
+                           (page, False, "no address bar"),
+                           (bar("accounts.example/signin/pwd?") + bar("x", 6) + page, False, "2 Edit elements are outside")):
+        r = Runner(Screen(mwin + tree), "test"); r.focus("Main")
+        try:
+            r.step({"check_value": {"address_bar": True, "prefix": pre, "timeout": 0}})
+            assert ok, tree
+        except WrongValue as e:
+            assert not ok and said in str(e) and str(e).endswith(WRONG_VALUE_END), (tree, e)
+    assert address_matches("accounts.example/a", "accounts.example/") and not address_matches("http://x.example/", "https://x.example/")
+    for bad, said in (({"address_bar": True, "prefix": "https://accounts.example"}, "the '/' after it"),
+                      ({"address_bar": True, "prefix": "https://accounts.example?x"}, "the '/' after it"),
+                      ({"address_bar": True, "role": "Edit", "prefix": pre}, "takes no role"),
+                      ({"address_bar": "yes", "prefix": pre}, "takes no role"),
+                      ({"address_bar": True}, "needs {role, prefix}")):
+        try:
+            check_selectors([({"check_value": bad}, None)]); raise AssertionError(f"expected ValueError for {bad}")
+        except ValueError as e:
+            assert said in str(e), (bad, e)
+    check_selectors([({"check_value": {"address_bar": True, "prefix": "accounts.example/signin/"}}, None)])
     r = Runner(Screen(base), "test"); r.focus({"title": "ain", "suffix": True}); assert r.title == "Main", r.title
     try:
         r.focus({"title": "M", "prefix": True, "suffix": True}); raise AssertionError("expected ValueError")

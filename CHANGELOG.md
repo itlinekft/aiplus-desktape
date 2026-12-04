@@ -5,6 +5,13 @@ The plugin's versions, newest first ([Keep a Changelog](https://keepachangelog.c
 
 ## [Unreleased]
 
+### Added
+- **`check_value: {address_bar: true, prefix}` checks a page's address on a Mac** (`mac-address-bar`): Chrome on a
+  Mac gives the page no address, so the `role` form could not pass there. This form reads the browser's address bar:
+  the one `Edit` outside every page, which a page cannot imitate (a fake bar it draws is inside its web area,
+  measured). The bar shows no scheme, so the scheme is compared only when both sides have one; the prefix must name
+  the host and the `/` after it.
+
 ### Fixed
 - **A password field on a Mac counts as one** (`mac-password-subrole`): the macOS driver reports a web
   `<input type=password>` only by its subrole `AXSecureTextField`, so `password: true` refused every Mac password
