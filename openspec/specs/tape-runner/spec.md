@@ -1001,9 +1001,10 @@ A `check_value: {role, prefix}` step SHALL pass only when the focused window's s
 the only one at its depth and its value, as the driver reports it, starts with `prefix`. A
 `check_value: {address_bar: true, prefix}` step SHALL pass only when exactly one `Edit` of the focused window lies
 outside every `WebArea` and `Document`, and its value starts with `prefix`. When that value shows no scheme, both
-sides SHALL be compared without the scheme; such a prefix SHALL name its host and the `/` after it, and the step SHALL be
-refused before any tool call otherwise. In every other case the step SHALL send nothing, fail with a sentence ending
-"so the steps after it were not run", and the steps after it SHALL not run.
+sides SHALL be compared without the scheme, and a bare host SHALL count as the host followed by `/`; such a prefix
+SHALL name its host and the `/` after it, and the step SHALL be refused before any tool call otherwise. In every
+other case the step SHALL send nothing, fail with a sentence ending "so the steps after it were not run", and the
+steps after it SHALL not run.
 
 #### Scenario: the right page with a foreign frame
 - **WHEN** the top Document's value starts with the prefix and a frame's Document has another address
@@ -1033,6 +1034,10 @@ refused before any tool call otherwise. In every other case the step SHALL send 
 - **WHEN** the step is `check_value: {address_bar: true, prefix: "https://accounts.example"}`
 - **THEN** it is refused before any tool call, naming the `/` after the host
 
+#### Scenario: a site's root
+- **WHEN** the bar shows `example.com` and the prefix is `https://example.com/`
+- **THEN** the step passes
+
 ### Requirement: Focus by the end of a window title
 `focus: {title, suffix: true}` SHALL focus a window whose title ends with `title`; `prefix: true` together with
 `suffix: true` SHALL be refused.
@@ -1040,3 +1045,28 @@ refused before any tool call otherwise. In every other case the step SHALL send 
 #### Scenario: a browser profile
 - **WHEN** a step focuses `{title: " - Google Chrome - Demo", suffix: true, app: chrome}`
 - **THEN** the window of that profile is focused whatever page it shows
+
+### Requirement: Input right after a Win-key hotkey names its window
+A `type` or `key` step that directly follows a `hotkey` step containing the Win key SHALL be refused before any tool
+call unless it carries `into:` or a `focus` step comes between them; a Win-key hotkey made only of arrows and Shift
+SHALL be exempt.
+
+#### Scenario: Win+R then plain typing
+- **WHEN** an `act` is `{hotkey: [win, r]}` then `{type: notepad}`
+- **THEN** it is refused with "right after a Win-key hotkey" and nothing is sent
+
+#### Scenario: Win+R then typing into the dialog
+- **WHEN** the second step is `{type: {text: notepad, into: Futtatás}}`
+- **THEN** the plan is accepted, and the text is sent only if `Futtatás` is in front
+
+#### Scenario: arranging a window
+- **WHEN** the steps are `{hotkey: [win, down]}` then `{type: x}`
+- **THEN** the plan is accepted
+
+### Requirement: look by the focus forms
+`look --window` SHALL accept a JSON object with the `focus` step's keys (`title`, `prefix`, `suffix`, `app`) and read
+the window that `focus` would pick, printing the title found.
+
+#### Scenario: a browser window by its suffix
+- **WHEN** `look --window '{"title": " - Google Chrome", "suffix": true, "app": "chrome"}'` runs and a Chrome window is open
+- **THEN** that window is read and its full title is printed
