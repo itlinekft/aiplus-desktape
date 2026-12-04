@@ -5,6 +5,18 @@ The plugin's versions, newest first ([Keep a Changelog](https://keepachangelog.c
 
 ## [Unreleased]
 
+### Added
+- **`look --window` takes the focus forms** (`win-hotkey-guard`): `--window '{"title": " - Google Chrome", "suffix":
+  true, "app": "chrome"}'` reads a browser window whose page title is not known; the header shows the title found.
+
+### Fixed
+- **No typing into the wrong window after a Win-key hotkey** (`win-hotkey-guard`): `hotkey: [win, r]` then `type`
+  sent the text into the window in front (Claude Desktop, where it went out as a chat message) because the Run dialog
+  opened late and behind. A `type` or `key` right after a Win-key hotkey is now refused before anything runs, unless
+  it says `into:` (nothing is sent unless that window is in front) or a `focus` step comes between them.
+- **`check_value {address_bar: true}` accepts a site's root**: Chrome's bar shows `example.com` for
+  `https://example.com/`, so the prefix `https://example.com/` failed. A bare host now counts as the host and `/`.
+
 ## [0.8.4] - 2026-12-04
 
 ### Added

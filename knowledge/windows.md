@@ -121,6 +121,22 @@ read back):
   with `look` that the label is there once, then click. Measured 2026-12-01 on the Windows 11 VM, Chrome.
   This differs from the 2026-11-23 measurement in `docs/MEASURED.md` (only the active tab's page in
   the tree), so do not assume either way: count the matches.
+- **A hidden tab's page can also come first for `check_value`.** On the Windows 11 test PC, after Ctrl+T and a new
+  address in a Chrome window that had Gmail open, the window's top `Document` (`id=RootWebArea`) was still the
+  Gmail tab's page, so `check_value {role: Document, id: RootWebArea}` read the hidden tab. The address bar
+  (`Edit "Cím- és keresősáv"`, outside every `Document`) showed the active tab: use
+  `check_value {address_bar: true, prefix}` in a window with several tabs. The bar shows no scheme, and a site's
+  root without its `/`. Measured 2026-12-04, Chrome.
+- **Opening an address in the target's Chrome with steps:** `focus: {title: " - Google Chrome", suffix: true, app:
+  chrome}`, `hotkey: [ctrl, t]`, `focus: "Új lap - Google Chrome"` (a Hungarian Chrome), `type: {text: <url>,
+  into: "Új lap - Google Chrome"}`, `key: {key: enter, into: "Új lap - Google Chrome"}`, then `focus` the page's
+  title. With `into:` nothing is typed unless that window is in front. `look --window '{"title": " - Google
+  Chrome", "suffix": true, "app": "chrome"}'` reads a browser window whose page title is not known. Measured
+  2026-12-04, Windows 11 test PC.
+- **Win+R through the driver opens the Run dialog late or behind.** `hotkey: [win, r]` sent to Claude Desktop,
+  then `type` and `enter`: the text went into Claude's chat and was sent there, and the Run dialog (`Futtatás`)
+  was open afterwards, not in front. Reported 2026-12-04 from the Windows 11 test PC. desktape now refuses a `type`
+  or `key` right after a Win-key hotkey unless it says `into:`, or a `focus` step comes between them.
 - **`at: [fx, dy]` on an `os: true` step: `dy` is pixels, not a fraction.** It counts from the window's top
   (from its bottom when negative). `at: [0.555, 0.44]` clicked the title bar of a maximised window, at y = -8.
 

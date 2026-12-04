@@ -1023,6 +1023,23 @@ a scheme-less address check on a Mac.
 Not measured: Google's password page itself in a signed-in profile, a find bar open beside the address bar (the step
 then fails as "2 Edit elements are outside the page"), Chrome with "Always show full URLs".
 
+## 2026-12-04: a URL into the Windows test PC's Chrome, the address bar there, a Win-key hotkey (`win-hotkey-guard`)
+
+**Machine:** the Windows 11 test PC, Cua Driver 0.55.0, the desktop user's own Chrome (Hungarian, several windows and
+tabs open). A neutral page (`https://example.com/`) in a new tab, closed again with Ctrl+W; nothing typed into a
+page. Asked by a project that reads a delivered mail's headers in a test account's Gmail.
+
+| What | Result |
+|---|---|
+| reported: `act '{hotkey: [win, r]}' '{type: …}' '{key: enter}'` (no focus, so on the default window `Claude`) | the driver: "Sent, effect not verified" for each; the text went into Claude's chat; afterwards a `Futtatás` window of `explorer.exe` was open, not in front |
+| `look --window Chrome` / `Google Chrome` | no such window: titles are exact, and every Chrome window's title is `<page> - Google Chrome` |
+| `act focus {title: " - Google Chrome", suffix: true, app: chrome}`, `hotkey [ctrl, t]`, `focus "Új lap - Google Chrome"`, `type {text: https://example.com/, into: "Új lap - Google Chrome"}`, `key {key: enter, into: …}`, `focus "Example Domain - Google Chrome"` | all ok |
+| then `check_value {role: Document, id: RootWebArea, prefix: https://example.com/}` | FAILED: the top Document was the hidden Gmail tab's (`https://mail.google.com/mail/u/0/#inbox`); the active page's Document came 880 lines later |
+| the address bar there | `Edit "Cím- és keresősáv" [value="example.com" id=view_1012]`, outside every Document |
+| `check_value {address_bar: true, prefix: https://example.com/}` | 0.8.4: FAILED (`example.com` has no `/`); with the root fix: ok, "compared without the scheme" |
+| `act '{hotkey: [win, r]}' '{type: notepad}'` with the guard | refused before any tool call: "type right after a Win-key hotkey: say where it goes …" |
+| `look --window '{"title": " - Google Chrome", "suffix": true, "app": "chrome"}'` | read the first Chrome window in the list |
+
 ## Not tested yet
 
 - Cowork: desktape inside a Cowork session, in the cloud or on the user's own computer.

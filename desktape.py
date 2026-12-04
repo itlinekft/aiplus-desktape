@@ -2013,10 +2013,22 @@ def address_bars(tree):
 
 def address_matches(value, prefix):
     """mac-address-bar D2: Chrome's bar shows no scheme (https and http alike, measured): when either side has none,
-    both are compared without it; when both have one, as written."""
-    if SCHEME.match(value) and SCHEME.match(prefix):
-        return value.startswith(prefix)
-    return SCHEME.sub("", value, count=1).startswith(SCHEME.sub("", prefix, count=1))
+    both are compared without it; when both have one, as written. win-hotkey-guard D3: the bar shows a site's root
+    without its "/" (`example.com`, measured on Windows and macOS), so a bare host counts as the host and "/"."""
+    def split(u):
+        m = SCHEME.match(u)
+        rest = u[m.end():] if m else u
+        return (m.group(0).lower() if m else ""), rest + ("/" if re.fullmatch(r"[^/?#]+", rest) else "")
+    (vs, v), (ps, p) = split(value), split(prefix)
+    return (vs + v).startswith(ps + p) if vs and ps else v.startswith(p)
+
+
+def shell_hotkey(step):
+    """win-hotkey-guard D1: a hotkey with the Win key that is not one of the window-arranging arrows (Win+Down etc.
+    keep the window in front)."""
+    keys = [str(k).lower() for k in step.get("hotkey") or []] if isinstance(step, dict) else []
+    return any(k in ("win", "lwin", "rwin", "windows") for k in keys) and \
+        not all(k in ("win", "lwin", "rwin", "windows", "up", "down", "left", "right", "shift") for k in keys)
 
 
 def check_selectors(plan):
@@ -2030,6 +2042,11 @@ def check_selectors(plan):
             raise ValueError(f"step {i}: set needs {{label|id|field, value}}")
         if kind == "check_value":
             check_value_arg(i, arg)
+        if kind in ("type", "key") and i and shell_hotkey(plan[i - 1][0]) and not (isinstance(arg, dict) and arg.get("into")):
+            # win-hotkey-guard D1: a Win-key hotkey goes to the shell, whose window may open late or behind (measured:
+            # Win+R, then the text went into the window in front and was sent there); the input must name its window
+            raise ValueError(f"step {i}: {kind} right after a Win-key hotkey: say where it goes, `into: <window title>` "
+                             f"(nothing is sent unless that window is in front), or put a `focus` step between them")
         if kind in SELECTOR_STEPS and isinstance(arg, dict) and arg.get("unique") and arg.get("nth", 1) != 1:
             raise ValueError(f"step {i}: {kind}: `unique: true` and `nth` contradict each other")
         if kind == "set":                    # secret-set: exactly one value source; env/file only as a secret
@@ -4925,14 +4942,15 @@ def look(a):
     mac_ocr_out = None
     try:
         r = Runner(cua, "test")
-        r.focus(window_title(a))
+        want = window_title(a)       # win-hotkey-guard D2: `--window '{title, suffix: true, app}'`, as focus takes it
+        r.focus(yaml.safe_load(want) if want.lstrip().startswith("{") else want)
         r.snapshot()
         reread = read_page_again(r)
         if a.ocr and cua.mac:                    # macOS reads the window through this connection (macos-target D4)
             mac_ocr_out = ocr_lines(a.host, cua, r.win)
     finally:
         cua.close()
-    title = window_title(a)
+    title = r.title
     amap = load_map(a.map)
     state = os.path.join(RUNS, ".look", re.sub(r"[^\w.-]+", "_", title) + ("-text" if a.text else "") + ".txt")
     lines, hidden, unchanged = look_lines(r.tree, None if a.all else ignores(amap, a.host), full=a.full,
@@ -9925,6 +9943,17 @@ def selftest():
         except ValueError as e:
             assert said in str(e), (bad, e)
     check_selectors([({"check_value": {"address_bar": True, "prefix": "accounts.example/signin/"}}, None)])
+    # win-hotkey-guard: a root address without its "/", and typing right after a Win-key hotkey
+    assert address_matches("example.com", "https://example.com/") and address_matches("https://example.com", "https://example.com/")
+    assert not address_matches("example.com.evil.example", "https://example.com/") and not address_matches("example.co", "example.com/")
+    for plan, ok in (([{"hotkey": ["win", "r"]}, {"type": "x"}], False), ([{"hotkey": ["win", "r"]}, {"key": "enter"}], False),
+                     ([{"hotkey": ["win", "r"]}, {"type": {"text": "x", "into": "Futtatás"}}], True),
+                     ([{"hotkey": ["win", "r"]}, {"focus": "Futtatás"}, {"type": "x"}], True),
+                     ([{"hotkey": ["win", "down"]}, {"type": "x"}], True), ([{"hotkey": ["ctrl", "t"]}, {"type": "x"}], True)):
+        try:
+            check_selectors([(st, None) for st in plan]); assert ok, plan
+        except ValueError as e:
+            assert not ok and "right after a Win-key hotkey" in str(e), (plan, e)
     r = Runner(Screen(base), "test"); r.focus({"title": "ain", "suffix": True}); assert r.title == "Main", r.title
     try:
         r.focus({"title": "M", "prefix": True, "suffix": True}); raise AssertionError("expected ValueError")
