@@ -5,6 +5,8 @@ The plugin's versions, newest first ([Keep a Changelog](https://keepachangelog.c
 
 ## [Unreleased]
 
+## [0.8.6] - 2026-12-05
+
 ### Added
 - **`book --hold`: a machine nobody may use** (`booking-hold`), for a job that switches the machine off (a VM shut
   down while its host runs something heavy). The booking is refused while another session holds the machine now, so
