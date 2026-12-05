@@ -156,6 +156,7 @@ Several projects drive the same machines. Before a long job, look and book:
 desktape bookings                                            # every machine's bookings, with project, time and note
 desktape targets                                             # who holds each machine now, and its session state
 desktape book --target NAME --for 45m --note "what it is for"     # from now; --at 14:00 or --at +30m for later
+desktape book --target NAME --for 2h --hold --note "VM off"  # nobody may use it (switched off): refused if in use now
 desktape unbook                                              # when the job is done early (ID if you have several)
 desktape handover --to PROJECT                               # give your booking to a project that waits for it
 ```

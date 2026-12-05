@@ -6,6 +6,12 @@ The plugin's versions, newest first ([Keep a Changelog](https://keepachangelog.c
 ## [Unreleased]
 
 ### Added
+- **`book --hold`: a machine nobody may use** (`booking-hold`), for a job that switches the machine off (a VM shut
+  down while its host runs something heavy). The booking is refused while another session holds the machine now, so
+  a script can book first and switch off only when that succeeded; once made it never yields to others and is never
+  removed as unused, as an ordinary booking is after 5 and 10 minutes. `bookings` shows it with `hold`.
+
+### Added
 - **`desktape chrome --account EMAIL`** (`chrome-profile`): a new Chrome window in that Google account's own profile,
   in front, so a sign-in (Claude Desktop's too: it opens in the last active Chrome window) lands in the right account.
   The profile comes from the target's new `chrome_profiles:` map, else from the one profile signed in to the account;

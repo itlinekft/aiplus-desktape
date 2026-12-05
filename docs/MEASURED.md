@@ -1062,6 +1062,18 @@ Driver 0.55.0. Neutral pages only (`example.com/.org/.net`, `www.iana.org`); not
 Not measured: `--only` on a Mac (Cmd+Shift+W, or minimising on a `tidy: minimize` machine); Claude Desktop's own
 sign-in landing in the last active window (reported by the owner, 2026-12-05; a shell-opened link did, above).
 
+## 2026-12-05: a held booking on the controller (`booking-hold`)
+
+**Machine:** the controller (Linux), its lock files for the Windows VM target; the VM itself was not switched off.
+
+| What | Result |
+|---|---|
+| `DESKTAPE_LABEL=<project> desktape.py book --target <vm> --for 5m --hold --note …`, target free | exit 0; `bookings` shows `(…; hold; booking <id>)` |
+| then another project's `look --target <vm>` | waited 60 s, exit code 3: "is booked by <project> until …; try again later" |
+| `unbook` with the same label | exit 0, "booking <id> removed"; `bookings`: "no bookings" |
+| a `look` from another session first (its 180 s lease live), then `book --hold` | exit 1: "not booked: it is in use now: <session> (look, since …, lease until …)" |
+| the VM's Windows after a start (read only) | `AutoAdminLogon = 1`, `DefaultUserName` the desktop user; `quser`: that user, `console`, Active. Cua Driver's daemon is started on demand by desktape's first command |
+
 ## Not tested yet
 
 - Cowork: desktape inside a Cowork session, in the cloud or on the user's own computer.

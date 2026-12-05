@@ -193,7 +193,11 @@ write, so nobody can take the machine in between. A booking whose project has no
 yields: another project's command runs, with a warning and a `yield` line in the activity log, and the booking's own
 project gets the machine back with its next command. A project kept out by a booking is noted on it, and the
 booking project's next command prints who waits and since when; `bookings` shows the same, with how long an active
-booking has been unused. Short bookings are fine: `--for 5m`. Bookings are
+booking has been unused. Short bookings are fine: `--for 5m`. `book --hold` is for a machine nobody may use at
+all, for example while it is switched off for another job: it is refused (exit code 1, the reason on stderr) while
+another session holds the machine now, and once made it never yields and is never removed as unused, so every other
+project's command stops with exit code 3 until `unbook`. A script that switches a machine off books it with
+`--hold` first and leaves it on when the booking is refused (`booking-hold`). Bookings are
 JSON files next to the lock files; every locked command and every booking change also leaves a line in
 `activity.jsonl` there.
 

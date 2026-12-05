@@ -821,7 +821,7 @@ def when(t, now=None):
 
 def describe_booking(b, now=None):
     """`some-project, 14:00–14:45 (end-to-end suite; booking a3f9c1)`."""
-    note = f"{b['note']}; " if b.get("note") else ""
+    note = (f"{b['note']}; " if b.get("note") else "") + ("hold; " if b.get("hold") else "")
     return f"{b.get('label')}, {when(b['from'], now)}–{when(b['until'], now)} ({note}booking {b.get('id')})"
 
 
@@ -956,7 +956,8 @@ class BoxLock:
             return cur
         now = self.now()
         active = [b for b in bookings if b["from"] <= now < b["until"]]
-        theirs = next((b for b in active if b.get("label") != self.label and booking_idle(b, now) < BOOK_IDLE), None)
+        theirs = next((b for b in active if b.get("label") != self.label
+                       and (b.get("hold") or booking_idle(b, now) < BOOK_IDLE)), None)    # booking-hold D1
         if theirs:
             return {"booking": theirs}
         if cur and (cur.get("until") or 0) > now:
@@ -1014,6 +1015,8 @@ class BoxLock:
                 continue
             if b.get("label") == self.label:
                 b["used"], changed = now, True
+            elif b.get("hold"):                  # booking-hold D1: nobody uses a held target; it neither yields nor lapses
+                continue
             elif command is not None and not b.get("used") and now - b["from"] >= BOOK_NOSHOW:
                 logger.warning("%s: the booking of %s was not used in its first %d min; removed as a no-show",
                                self.host, describe_booking(b, now), BOOK_NOSHOW // 60)
@@ -1165,8 +1168,10 @@ class BoxLock:
         elif os.path.exists(self.bookings_path):
             os.remove(self.bookings_path)
 
-    def book(self, start, length, note=None):
-        """Book [start, start+length) for this project. Returns (booking, None) or (None, why not)."""
+    def book(self, start, length, note=None, hold=False):
+        """Book [start, start+length) for this project. Returns (booking, None) or (None, why not). booking-hold D1-D2:
+        `hold` is for a target that nobody may use, e.g. switched off: it never yields or lapses as unused, and it is
+        refused while another session holds the target now."""
         now = self.now()
         if length <= 0:
             return None, "the booking needs a length (--for 45m)"
@@ -1180,6 +1185,9 @@ class BoxLock:
 
         def put():
             items = self.read_bookings()
+            other = self.held_by(self.read()) if hold and start <= now else None
+            if other:
+                return None, f"it is in use now: {describe_lock(other)}"
             for b in items:
                 if b.get("label") != self.label and b["from"] < end and start < b["until"]:
                     return None, f"overlaps the booking of {describe_booking(b, now)}"
@@ -1191,6 +1199,8 @@ class BoxLock:
             new = {"id": own[0]["id"] if own else "%06x" % random.getrandbits(24), "label": self.label,
                    "holder": self.holder, "from": lo, "until": hi,
                    "note": note or next((b.get("note") for b in own if b.get("note")), None), "created": now}
+            if hold or any(b.get("hold") for b in own):
+                new["hold"] = True
             self._write_bookings([b for b in items if b not in own] + [new])
             logger.info("%s booked by %s: %s%s", self.host, self.label, describe_booking(new, now),
                         " (extended)" if own else "")
@@ -6294,7 +6304,7 @@ def cmd_find(a):
 def cmd_book(a):
     """booking-and-panel D3: book the target for this project."""
     lk = BoxLock(a.host)
-    made, why = lk.book(parse_at(a.at), parse_duration(a.length), a.note)
+    made, why = lk.book(parse_at(a.at), parse_duration(a.length), a.note, hold=a.hold)
     if why:
         print(f"desktape: {a.host}: not booked: {why}", file=sys.stderr)
         return 1
@@ -8207,6 +8217,17 @@ def selftest_booking_panel():
             clock[0] = base + BOOK_NOSHOW + 1
             assert q.try_acquire("look") is None and q.read_bookings()          # idle, so it yields, but it stays
             q.release(); q.unlock(); p1._write_bookings([])
+            # booking-hold: refused while another session uses the target; once made, never yields nor lapses
+            clock[0] = base
+            assert q.try_acquire("look") is None
+            assert "in use now" in (p1.book(base, 3600, "vm off", hold=True)[1] or ""), p1.read_bookings()
+            q.release(); q.unlock()
+            hb, why = p1.book(base, 3600, "vm off", hold=True)
+            assert why is None and hb["hold"] and "hold; booking" in describe_booking(hb, base), (hb, why)
+            clock[0] = base + BOOK_NOSHOW + BOOK_IDLE + 60
+            assert (q.try_acquire("look") or {}).get("booking", {}).get("id") == hb["id"]   # unused, still holds
+            assert q.read_bookings() and p1.try_acquire("look") is None                     # its own project may
+            p1.release(); p1.unlock(); p1._write_bookings([])
         # D4: box_lock writes an end line, also when the command fails
         with tempfile.TemporaryDirectory() as d:
             os.environ["XDG_STATE_HOME"], os.environ["DESKTAPE_HOLDER"], os.environ["DESKTAPE_LABEL"] = d, "A", "proj-a"
@@ -11348,6 +11369,8 @@ def main():
     p.add_argument("--for", dest="length", required=True, metavar="DURATION", help="45m, 2h, 1h30m (at most 4 h)")
     p.add_argument("--at", default="now", metavar="WHEN", help="now (default), +30m, 14:00 or 2026-11-08 14:00")
     p.add_argument("--note", help="what the booking is for, shown to the other projects")
+    p.add_argument("--hold", action="store_true", help="nobody may use the target (e.g. it is switched off): refused "
+                   "while someone uses it now; never yields or lapses as unused (booking-hold)")
     p = sub.add_parser("unbook", help="remove a booking of this project")
     p.add_argument("id", nargs="?", help="default: this project's only booking on the target")
     p.add_argument("--force", action="store_true", help="also another project's (a stale one)")
