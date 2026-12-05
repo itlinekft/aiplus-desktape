@@ -6144,18 +6144,48 @@ def chrome_profile_lines(profiles):
             + (f"; mapped: {', '.join(p['mapped'])}" if p["mapped"] else "") for p in profiles]
 
 
-def chrome_start_cmd(t, folder, url):
+def chrome_url_check(url, mac, env_names=()):
+    """chrome-url-percent: macOS takes any http(s) address without whitespace (it is single-quoted for sh). On Windows
+    the line goes through cmd twice, which replaces %NAME% only when NAME is defined (measured): `%` must start a
+    percent-encoding, and no text between two signs may name a variable defined on the target."""
+    if not url:
+        return
+    if mac:
+        if not re.fullmatch(r"https?://\S+", url):
+            raise ValueError(f"--url {url!r}: an http(s) address without whitespace")
+        return
+    if not re.fullmatch(r"https?://[^\s\"'^&|<>%]*(%[0-9A-Fa-f]{2}[^\s\"'^&|<>%]*)*", url):
+        raise ValueError(f"--url {url!r}: on Windows an http(s) address without whitespace, quotes or & | < > ^ "
+                         "(cmd reads them), and % only before two hex digits")
+    defined = {n.upper() for n in env_names}
+    for between in url.split("%")[1:-1]:
+        name = between.split(":")[0].upper()
+        if name in defined:
+            raise ValueError(f"--url {url!r}: cmd would replace %{between}% (the target defines {name})")
+
+
+def chrome_start_cmd(t, folder, url, env_names=()):
     """chrome-profile D2: the command that starts Chrome in that profile in the desktop session."""
     if not CHROME_DIR.fullmatch(folder):
         raise ValueError(f"profile folder {folder!r} refused")
-    if url and not re.fullmatch(r"https?://[^\s\"'^&|<>%]+", url):
-        raise ValueError(f"--url {url!r}: an http(s) address without spaces, quotes or & | < > ^ %")
+    chrome_url_check(url, t.mac, env_names)
     if t.mac:
         return ("open -na 'Google Chrome' --args " + shlex_quote(f"--profile-directory={folder}") + " --new-window"
                 + (" " + shlex_quote(url) if url else ""))
     tr = f'cmd /c start \\"\\" chrome --profile-directory=\\"{folder}\\" --new-window' + (f" {url}" if url else "")
     return (f'schtasks /create /tn desktape-chrome /tr "{tr}" /sc once /st 23:59 /it{rl_flag(t)} /f >nul '
             f'&& schtasks /run /tn desktape-chrome >nul & schtasks /delete /tn desktape-chrome /f >nul')
+
+
+def target_env_names(t):
+    """chrome-url-percent: the variable names `set` prints on a Windows target (none on macOS)."""
+    if t.mac:
+        return ()
+    r = t.sh("set")
+    if r.returncode:
+        logger.warning("chrome: `set` on %s failed (%s); a %%NAME%% in --url is not checked", t.host, r.returncode)
+        return ()
+    return tuple(line.split("=", 1)[0] for line in r.stdout.splitlines() if "=" in line)
 
 
 def chrome_windows(cua):
@@ -6190,7 +6220,7 @@ def cmd_chrome(a):
             return 0
         try:
             folder, how = chrome_pick(a.account or "", profiles, TARGET_CHROME.get(t.host, {}), a.profile)
-            cmd = chrome_start_cmd(t, folder, a.url)
+            cmd = chrome_start_cmd(t, folder, a.url, target_env_names(t) if a.url and "%" in a.url else ())
         except ValueError as e:
             print(f"FAILED: {e}\nnothing was started; the profiles here:\n  " + "\n  ".join(chrome_profile_lines(profiles)))
             return 1
@@ -8823,11 +8853,21 @@ def selftest_chrome_profile():
     assert '/it' in win and '--profile-directory=\\"Profile 1\\" --new-window https://example.com/a?b=1' in win, win
     T.mac = True
     assert chrome_start_cmd(T(), "Test Profile", None) == "open -na 'Google Chrome' --args '--profile-directory=Test Profile' --new-window"
-    for url in ("javascript:alert(1)", "https://a/?x=1&calc", "https://a/ b"):
+    for url in ("javascript:alert(1)", "https://a/ b"):
         try:
             chrome_start_cmd(T(), "Default", url); raise AssertionError(f"{url} accepted")
         except ValueError:
             pass
+    assert chrome_start_cmd(T(), "Default", "https://a/?x=1&y=%").endswith(" 'https://a/?x=1&y=%'")
+    T.mac = False
+    assert "q=from%3Ax%20y" in chrome_start_cmd(T(), "Default", "https://a/?q=from%3Ax%20y", ("OS", "Path"))
+    for url, env in (("https://a/?x=1&calc", ()), ("https://a/%zz", ()), ("https://a/%4", ()),
+                     ("https://a/%OS%", ()), ("https://a/%DEBUG%20", ("debug",)), ("https://a/%CE:~1%20", ("CE",))):
+        try:
+            chrome_start_cmd(T(), "Default", url, env); raise AssertionError(f"{url} accepted")
+        except ValueError as e:
+            assert not env or f"defines {env[0].upper()}" in str(e), e
+    assert chrome_start_cmd(T(), "Default", "https://a/%DEBUG%20", ("OS",))
     b = lambda i, w, h: {"window_id": i, "bounds": {"width": w, "height": h}}
     assert chrome_new_window([b(1, 900, 900)], [b(1, 900, 900), b(2, 300, 80), b(3, 1200, 800)])["window_id"] == 3
     assert chrome_new_window([b(1, 9, 9)], [b(1, 9, 9)]) is None
@@ -11410,7 +11450,7 @@ def main():
     p = sub.add_parser("chrome", help="a new Chrome window in an account's own profile, in front (chrome-profile)")
     p.add_argument("--account", metavar="EMAIL", help="the Google account whose profile to open")
     p.add_argument("--profile", metavar="DIR", help="the profile folder itself (Default, Profile 1, ...)")
-    p.add_argument("--url", help="an http(s) address to open in the new window")
+    p.add_argument("--url", help="an http(s) address to open in the new window; percent-encoding is kept, & | < > ^ are refused on Windows")
     p.add_argument("--only", action="store_true", help="close the other Chrome windows (minimise them on a tidy: minimize target)")
     p.add_argument("--list", action="store_true", help="list the target's Chrome profiles and their accounts")
     queued.append(p)

@@ -1074,6 +1074,23 @@ sign-in landing in the last active window (reported by the owner, 2026-12-05; a 
 | a `look` from another session first (its 180 s lease live), then `book --hold` | exit 1: "not booked: it is in use now: <session> (look, since …, lease until …)" |
 | the VM's Windows after a start (read only) | `AutoAdminLogon = 1`, `DefaultUserName` the desktop user; `quser`: that user, `console`, Active. Cua Driver's daemon is started on demand by desktape's first command |
 
+## 2026-12-05: a percent-encoded address in `chrome --url` (`chrome-url-percent`)
+
+**Machine:** the Windows 11 test VM (Hungarian), Chrome in the test account's own profile; desktape from this
+repository at the commit that adds `chrome-url-percent`.
+
+| What | Result |
+|---|---|
+| over SSH: `echo a%3Ab%3Ac%2Fd%20e`, `cmd /c echo a%3Ab%3Ac%2Fd`, `cmd /c "echo q%3Ax%2F"` | printed unchanged at both cmd levels |
+| over SSH: `echo x%OS%y` | `xWindows_NTy`: a defined name between two signs is replaced |
+| `desktape.py chrome --target <vm> --account <test account> --url "https://www.google.com/search?q=desktape%3Atest%20percent"` | started; the new window's title read back with `list_windows`: "desktape:test percent - Google-keresés - Google Chrome" |
+| the same with `--url "https://a.example/%<a variable the SSH session defines>%20"` | exit 1, "cmd would replace %…% (the target defines …)", nothing started |
+| `set` over SSH on that VM | 42 names; one starts with two hex digits (an OpenSSH session variable) |
+
+The first start also printed "tidy: … is not in front after bring_to_front": Chrome had a "Helyreállítja az
+oldalakat?" (restore pages) bubble of its own after the VM had been switched off; the address itself opened.
+Not measured: an address with `%` on a Mac (it is single-quoted for `sh`; covered by the selftest only).
+
 ## Not tested yet
 
 - Cowork: desktape inside a Cowork session, in the cloud or on the user's own computer.

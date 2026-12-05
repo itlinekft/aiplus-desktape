@@ -5,6 +5,11 @@ The plugin's versions, newest first ([Keep a Changelog](https://keepachangelog.c
 
 ## [Unreleased]
 
+### Fixed
+- **`chrome --url` takes a percent-encoded address** (`chrome-url-percent`): on macOS any http(s) address without
+  whitespace; on Windows `%` before two hex digits, refused only when the text between two signs names a variable
+  the target defines (cmd would replace it). `& | < > ^` stay refused on Windows, with the reason.
+
 ## [0.8.6] - 2026-12-05
 
 ### Added
