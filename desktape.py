@@ -309,12 +309,16 @@ OSES = ("windows", "macos", "linux")
 TARGET_OS = {}        # host string -> "windows" | "macos" | "linux": a profile's `os:`, or asked once (macos-target D2)
 LINUX_SESSION_KEYS = {"display": "DISPLAY", "xauthority": "XAUTHORITY", "dbus": "DBUS_SESSION_BUS_ADDRESS"}
 LINUX_DRIVER = "~/.local/bin/cua-driver"      # linux-target D1: the pinned release's Linux build, user-local
+# linux-target D5: the driver tells the session an assistive technology runs. With no XDG_CURRENT_DESKTOP it claims a
+# screen reader (`ScreenReaderEnabled`), and GNOME then starts Orca, which spoke aloud (measured 2026-12-05). Only
+# `IsEnabled`, always, whatever the desktop.
+LINUX_DRIVER_ENV = {"CUA_DRIVER_RS_A11Y_ADVERTISE_MODE": "is_enabled_only"}
 # linux-target D2: the logged-in desktop session's environment, read from its own process: the newest gnome-shell,
 # else the newest process of this user with a DISPLAY. A profile's display/xauthority/dbus win over what is found.
 LINUX_SESSION_PRELUDE = (
     'for p in $(pgrep -u "$(id -u)" -n gnome-shell) $(pgrep -u "$(id -u)" | sort -rn); do '
     '[ -r /proc/$p/environ ] && tr "\\0" "\\n" < /proc/$p/environ | grep -q "^DISPLAY=" && { '
-    'eval "$(tr "\\0" "\\n" < /proc/$p/environ | grep -E "^(DISPLAY|XAUTHORITY|DBUS_SESSION_BUS_ADDRESS)=" '
+    'eval "$(tr "\\0" "\\n" < /proc/$p/environ | grep -E "^(DISPLAY|XAUTHORITY|DBUS_SESSION_BUS_ADDRESS|XDG_CURRENT_DESKTOP)=" '
     '| sed "s/\'/\'\\\\\'\'/g; s/^\\([A-Z_]*\\)=\\(.*\\)$/export \\1=\'\\2\'/")"; break; }; done; ')
 
 
@@ -387,14 +391,14 @@ class Target:
         """linux-target D2: the shell prelude that exports the desktop session's environment (found, then the
         profile's own keys), and the driver's privacy switches."""
         sets = "".join(f"export {k}={shlex_quote(v)}; " for k, v in TARGET_SESSION.get(self.host, {}).items())
-        drv = "".join(f"export {k}={v}; " for k, v in DRIVER_ENV.items()) if driver_env else ""
+        drv = "".join(f"export {k}={v}; " for k, v in {**DRIVER_ENV, **LINUX_DRIVER_ENV}.items()) if driver_env else ""
         return LINUX_SESSION_PRELUDE + sets + drv
 
     def mcp(self):
         """(argv, env) that start `cua-driver mcp` speaking MCP on stdio."""
         if self.linux:                            # linux-target D1, D2
             if self.local:
-                return [os.path.expanduser(LINUX_DRIVER), "mcp"], {**os.environ, **DRIVER_ENV}
+                return [os.path.expanduser(LINUX_DRIVER), "mcp"], {**os.environ, **DRIVER_ENV, **LINUX_DRIVER_ENV}
             return ["ssh", "-o", "BatchMode=yes", *self.opts, self.host, self.linux_env() + f"exec {LINUX_DRIVER} mcp"], None
         if self.mac:
             if self.local:
@@ -9055,6 +9059,10 @@ def selftest_linux_target():
     for raw, want in lines.items():
         assert linux_line(raw) == want, (raw, linux_line(raw))
     assert linux_line('- [3] Button "Add" [actions=[invoke]]') == '- [3] Button "Add" [actions=[invoke]]'   # already Windows
+    TARGET_OS["me@linux"] = "linux"            # D5: never a screen reader claimed; the desktop's name passed on
+    argv, _ = Target("me@linux").mcp()
+    assert "CUA_DRIVER_RS_A11Y_ADVERTISE_MODE=is_enabled_only" in argv[-1] and "XDG_CURRENT_DESKTOP" in argv[-1], argv
+    assert argv[-1].endswith("exec ~/.local/bin/cua-driver mcp"), argv
     assert linux_other_window('- [0] Window "New Tab - Google Chrome - Me"', "Sign in | X - Google Chrome") == \
         "New Tab - Google Chrome - Me"
     assert linux_other_window('- [0] Window "New Tab - Google Chrome - Me"', "New Tab - Google Chrome") is None

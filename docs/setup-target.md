@@ -230,7 +230,8 @@ requirements.txt`, then `python3 desktape.py doctor`.
 2. **Cua Driver:** download `cua-driver-rs-<version>-linux-x86_64-binary.tar.gz` of the pinned release (`DRIVER_VERSION`
    in `desktape.py`) from `github.com/trycua/cua/releases`, check its SHA-256 against the release's
    `checksums.txt`, and copy `cua-driver` to `~/.local/bin/`. No root, no package.
-3. **Accessibility:** GNOME has the AT-SPI bus on; `~/.local/bin/cua-driver doctor`, run in the desktop session,
+3. **Accessibility:** never turn the screen reader on for this (Orca speaks aloud); desktape tells the driver to
+   advertise only `IsEnabled`. GNOME has the AT-SPI bus on; `~/.local/bin/cua-driver doctor`, run in the desktop session,
    shows `X11 connection: connected` and `AT-SPI: … reachable`.
 4. **The profile:** `os: linux` in the target's entry. desktape finds the logged-in session's `DISPLAY`,
    `XAUTHORITY` and session bus from that session's own process; `display:`, `xauthority:` and `dbus:` override

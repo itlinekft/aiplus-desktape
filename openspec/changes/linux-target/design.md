@@ -46,6 +46,14 @@ the host string. Two profiles with the same `machine:` therefore see one holder,
 a booking made through either keeps the other out. A profile without `machine:` keeps its host string as the
 key, so existing lock files and bookings stay where they are.
 
+## D5. Never claim a screen reader
+
+On start the driver tells the session that an assistive technology runs, so toolkits publish their trees. Its
+default depends on `XDG_CURRENT_DESKTOP`: on GNOME only `IsEnabled`; with no desktop name it also sets
+`ScreenReaderEnabled`, and GNOME then starts Orca. Measured 2026-12-05: the first prelude did not pass
+`XDG_CURRENT_DESKTOP`, Orca started and spoke aloud in a recording studio. desktape therefore always passes
+`CUA_DRIVER_RS_A11Y_ADVERTISE_MODE=is_enabled_only` (and the session's `XDG_CURRENT_DESKTOP`), on every desktop.
+
 ## Risks
 
 - A tree from a toolkit without accessibility (Tk) is empty: `look` shows the window and nothing else; the

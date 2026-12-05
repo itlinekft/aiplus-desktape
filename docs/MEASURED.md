@@ -1115,6 +1115,7 @@ python3 desktape.py --target <linux-target> record --seconds 8 --name linux-firs
 | `record --seconds 8` | ok, one segment, H.264 1920×1080, 9.6 s, 737 KB |
 | a tree without accessibility (a Tk program) | only the window line; the driver reports the read as degraded |
 | a booking made on the VM's target, then `look` on the host's target (both `machine:` the same) | refused, naming the booking |
+| the daemon started without `XDG_CURRENT_DESKTOP` | it claimed a screen reader on the accessibility bus; GNOME switched Orca on, which spoke aloud. Since then desktape always passes `CUA_DRIVER_RS_A11Y_ADVERTISE_MODE=is_enabled_only` (the driver's own GNOME default) |
 
 Not measured yet: a click by element, typing, a tape run, a captioned video, Wayland, and the daemon started by desktape itself (here it was started by hand with the same `setsid -f cua-driver serve`).
 

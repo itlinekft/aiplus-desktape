@@ -16,6 +16,12 @@ daemon with `cua-driver serve` in that environment, and SHALL call only the tool
   `os: linux`
 - **THEN** desktape connects to the driver in the logged-in session and prints the window's elements
 
+#### Scenario: no screen reader
+
+- **WHEN** desktape starts or connects to the driver on a Linux target
+- **THEN** the driver's environment holds `CUA_DRIVER_RS_A11Y_ADVERTISE_MODE=is_enabled_only`, so the session's
+  screen reader is never switched on
+
 #### Scenario: no daemon after a reboot
 
 - **WHEN** no `cua-driver serve` runs on the Linux target
