@@ -110,6 +110,16 @@ read back):
   `account_info` (accounts signed in on the web). `desktape chrome --account <email>` opens that profile's new window
   in front. Measured 2026-12-05 on the Windows VM, Chrome.
 
+- **A new Chrome profile asks for a search engine first** ("Keresőmotor kiválasztása", EU builds): a dialog over
+  the first page whose engine rows are not in the tree and whose point is not the browser window's own
+  (`WindowFromPoint` gives another root, so an anchored `os: true` click with `into:` refuses it). What worked: a real
+  click by the browser window's title and a fraction point, as for a permission prompt (`os_input(host, <title>, "",
+  at=[fx, dy])`), on the engine's radio, then `click Alapbeállítás` (enabled after the choice). Until it is answered
+  a link clicked in a mail does not open. Measured 2026-12-05 on the Windows VM and the test PC.
+- **A link from a mail into a desktop app** (a sign-in "magic link"): Chrome asks "Megnyitja: <app>?" in a bar that
+  ignores UI Automation clicks; a real click on "A(z) <app> megnyitása" opened the app. On a Mac the same question is
+  its own window `Open <app>?` whose button takes a foreground `click`. Measured 2026-12-05.
+
 - **A page's own tree is not always there.** Chrome builds a page's UI Automation tree only after a client has
   asked for it, or from the start with `--force-renderer-accessibility`: with the display on, a fresh Chrome's first
   `look` read has only the browser's own controls and the second has the page, so `look` reads a browser window

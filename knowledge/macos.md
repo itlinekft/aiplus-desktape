@@ -117,6 +117,8 @@ Measured: 2026-10-25, macOS 26.4, Claude Desktop.
   (`account_info`: web sign-ins); one account can be signed in on the web in several profiles, so name the profile.
   `bring_to_front` of a Chrome window can fail to verify on a machine a person also uses ("focused=false"): look again
   before sending keys to it.
+- A long window title is cut with "…" in the window list (`Your secure link to Claude is her…`): `focus` it with
+  `prefix: true` on the part before the cut. Measured 2026-12-05, macOS 26.4.
 - A second Chrome beside a person's own: `open -na "Google Chrome" --args --user-data-dir=<scratch>`; quit it by its
   own pid, never by name.
 
