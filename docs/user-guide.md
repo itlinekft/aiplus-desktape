@@ -158,6 +158,12 @@ authors or repairs a tape, and a replay spends none. A prompt that works:
 > after every click that opens something. When it is done, run it in test mode, then in video mode with
 > captions.
 
+**A Google or Claude sign-in goes into the account's own Chrome profile.** `desktape.py chrome --account <email>
+[--url …] [--only]` opens a new window in that profile, in front; a program's link and Claude Desktop's sign-in open
+in the last active Chrome window, so run it right before the sign-in. `desktape.py chrome --list` shows the profiles
+and their accounts; `chrome_profiles: {<email>: <folder>}` in the target's entry decides when two profiles share an
+account.
+
 **One session drives a target at a time.** `run`, `look` and `act` take a lock on the target; there is
 nothing to switch on. The lock belongs to the agent's session (Claude Code's session id, or
 `DESKTAPE_HOLDER`), not to one command, and after each command the session keeps the target for 180 s, so

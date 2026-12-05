@@ -37,6 +37,8 @@ targets:
         text: "would like to access the microphone"   # a text the prompt shows (12+ characters)
         button: Allow
         decision: "owner's yes of <date>, recorded in <where>"   # required: the decision this rests on
+    chrome_profiles:                    # optional: a Google account's own Chrome profile folder (`desktape chrome --list`)
+      tester@example.com: Profile 2
 
   this-machine:
     host: local                         # desktape running on the target itself (Windows or macOS)

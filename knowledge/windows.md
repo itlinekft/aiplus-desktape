@@ -103,6 +103,13 @@ read back):
   Claude in a browser): a target's Chrome signed in to another Claude account (Team vs personal) does not answer
   a remote session's extension. Drive that browser with desktape (`look`/`act`), or by that machine's own Claude.
 
+- **One Google account, one Chrome profile.** A program's link (`start https://…`, and Claude Desktop's sign-in) opens
+  as a new tab in the last active Chrome window, whatever its profile. A Windows window title does not carry the
+  profile's name, and a translate bubble is a window of its own titled without ` - Google Chrome`. Where the accounts
+  are: `Local State` → `profile.info_cache.<folder>.user_name` (Chrome's own sign-in), `<folder>\Preferences` →
+  `account_info` (accounts signed in on the web). `desktape chrome --account <email>` opens that profile's new window
+  in front. Measured 2026-12-05 on the Windows VM, Chrome.
+
 - **A page's own tree is not always there.** Chrome builds a page's UI Automation tree only after a client has
   asked for it, or from the start with `--force-renderer-accessibility`: with the display on, a fresh Chrome's first
   `look` read has only the browser's own controls and the second has the page, so `look` reads a browser window

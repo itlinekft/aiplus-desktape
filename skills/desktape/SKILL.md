@@ -190,6 +190,24 @@ desktape handover --to PROJECT                               # give your booking
 - **A browser signed in to another Claude account** (Team vs personal) does not answer your session's Claude in
   Chrome extension: drive that browser with `look`/`act`, or let that machine's own Claude do it.
 
+## Chrome: one Google account, one profile
+
+Before any Google or Claude sign-in on a target, open Chrome in that account's own profile; never sign in and out
+in whichever Chrome window happens to be open:
+
+```bash
+desktape chrome --list                               # each profile: folder, Chrome sign-in, web sign-ins, mapped accounts
+desktape chrome --account <email> [--url https://…] # a new window in that account's profile, in front
+desktape chrome --account <email> --only            # and close the other Chrome windows (minimised on a person's machine)
+```
+
+- The profile comes from the target's `chrome_profiles: {<email>: <folder>}` in the targets file, else from the one
+  profile signed in to that account (Chrome sign-in first, then web sign-in). None or several: nothing starts, and
+  the profiles are listed. Two profiles with the same account happen (measured): add the map line, do not guess.
+- **A program's link opens in the last active Chrome window**, and so does Claude Desktop's sign-in. Run
+  `chrome --account` (or `--only`) right before you press Sign in, and do not focus another Chrome window between.
+- An account with no profile yet: the person signs in once in a profile of its own; then add the map line.
+
 ## Rules
 
 - One driver session per machine: a run waits for, or stops on, another session's lock (`desktape lock`) and another

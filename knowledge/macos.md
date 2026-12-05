@@ -111,6 +111,12 @@ Measured: 2026-10-25, macOS 26.4, Claude Desktop.
   as a password field (`mac-password-subrole`).
 - The window title is the page title alone (`Bejelentkezés – Google-fiók`, an en dash); the tree's Window line adds
   ` - Google Chrome`, which `focus` does not match. The program for `focus: {app: …}` is `Google Chrome`.
+- A profile's new window: `open -na "Google Chrome" --args --profile-directory=<folder> --new-window <url>` over
+  SSH opens it in the running Chrome, in front (measured 2026-12-05). The accounts are in
+  `~/Library/Application Support/Google/Chrome/Local State` (`user_name`: Chrome's sign-in) and `<folder>/Preferences`
+  (`account_info`: web sign-ins); one account can be signed in on the web in several profiles, so name the profile.
+  `bring_to_front` of a Chrome window can fail to verify on a machine a person also uses ("focused=false"): look again
+  before sending keys to it.
 - A second Chrome beside a person's own: `open -na "Google Chrome" --args --user-data-dir=<scratch>`; quit it by its
   own pid, never by name.
 

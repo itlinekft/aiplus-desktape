@@ -60,6 +60,7 @@ DRIVER_PINS_READ = [None]   # the targets file's mtime when TARGET_DRIVER was fi
 TARGET_TIDY = {}      # host string -> "minimize" when tidy must close nothing there (tidy-minimize-only D1)
 TARGET_USE = {}       # host string -> "test" | "personal" (real-click-policy D2)
 TARGET_GRANTS = {}    # host string -> [{owner, text, button, decision}] (real-click-policy D3b)
+TARGET_CHROME = {}    # host string -> {account (lower case): Chrome profile folder} (chrome-profile D1)
 # agent-efficiency D3: the driver tools that only read; any other call may change the screen
 READ_TOOLS = {"list_windows", "get_window_state", "get_recording_state", "get_desktop_state", "get_screen_size",
               "screenshot"}
@@ -83,7 +84,7 @@ def host_default():
 SSH_OPTS = {}         # host string -> extra ssh/scp options, from the target's profile (an identity file)
 HOMES = {}            # host string -> the target user's home folder, asked once
 TARGET_FIELDS = {"host", "user", "identity", "label", "note", "alert_cmd", "call_deadline", "os", "paired", "driver",
-                 "tidy", "use", "grants"}
+                 "tidy", "use", "grants", "chrome_profiles"}
 TIDY_MODES = ("close", "minimize")
 USES = ("test", "personal")        # real-click-policy D2
 GRANT_FIELDS = {"owner", "text", "button", "decision"}     # real-click-policy D3b: all four required
@@ -112,6 +113,7 @@ def load_targets(path=None):
         TARGET_TIDY.clear()
         TARGET_USE.clear()
         TARGET_GRANTS.clear()
+        TARGET_CHROME.clear()
         DRIVER_PINS_READ[0] = os.path.getmtime(path)
     for name, t in targets.items():
         if not isinstance(t, dict) or not t.get("host"):
@@ -135,6 +137,8 @@ def load_targets(path=None):
         TARGET_USE[ssh_host(t)] = t.get("use") or ("personal" if t.get("tidy") == "minimize" else "test")
         if t.get("grants") is not None:          # real-click-policy D3b: prompts the owner lets desktape answer
             TARGET_GRANTS[ssh_host(t)] = check_grants(path, name, t["grants"])
+        if t.get("chrome_profiles") is not None:  # chrome-profile D1: an account's own Chrome profile on this machine
+            TARGET_CHROME[ssh_host(t)] = check_chrome_profiles(path, name, t["chrome_profiles"])
     if doc.get("default") and doc["default"] not in targets:
         raise ValueError(f"{path}: default {doc['default']!r} is not a target; known: {sorted(targets)}")
     return {"default": doc.get("default"), "targets": targets, "path": path}
@@ -155,6 +159,23 @@ def check_grants(path, name, grants):
             raise ValueError(f"{path}: target {name!r} grant {i}: a prompt that names the agent's own programs "
                              "widens the agent's own reach; that stays a person's act")
     return [{k: g[k].strip() for k in GRANT_FIELDS} for g in grants]
+
+
+CHROME_DIR = re.compile(r"[A-Za-z0-9 _.-]+")     # chrome-profile D2: a profile folder that cannot break a command line
+
+
+def check_chrome_profiles(path, name, m):
+    """chrome-profile D1: `chrome_profiles: {account: profile folder}`, accounts compared in lower case."""
+    if not isinstance(m, dict):
+        raise ValueError(f"{path}: target {name!r} chrome_profiles must map an account to a Chrome profile folder")
+    out = {}
+    for acct, folder in m.items():
+        if not isinstance(acct, str) or "@" not in acct or not isinstance(folder, str) \
+                or not CHROME_DIR.fullmatch(folder) or folder.strip(" .") != folder:
+            raise ValueError(f"{path}: target {name!r} chrome_profiles: {acct!r}: {folder!r} is not an account and a "
+                             "profile folder (letters, digits, space, _ . -)")
+        out[acct.strip().lower()] = folder
+    return out
 
 
 def ssh_host(t):
@@ -6048,6 +6069,174 @@ def cmd_tidy(a):
         return 0
 
 
+# ---- chrome-profile: open Chrome in an account's own profile ---------------------------------------------
+
+CHROME_WAIT = 15.0      # seconds for the new window to appear (D3)
+
+
+def chrome_read(t, rel):
+    """A JSON file of the target's Chrome user data folder (`Local State`, `<dir>/Preferences`), or None."""
+    if t.mac:
+        cmd = 'cat "$HOME/Library/Application Support/Google/Chrome/' + rel + '"'
+    else:
+        cmd = 'type "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\' + rel.replace("/", "\\") + '"'
+    r = t.sh(cmd)
+    if r.returncode or not r.stdout.strip():
+        logger.warning("chrome: %s not read on %s (exit %s)", rel, t.host, r.returncode)
+        return None
+    try:
+        return json.loads(r.stdout)
+    except ValueError as e:
+        logger.warning("chrome: %s on %s is not JSON: %s", rel, t.host, e)
+        return None
+
+
+def chrome_profiles(t):
+    """chrome-profile D1: [{dir, name, chrome: Chrome sign-in or "", web: [accounts], mapped: [accounts]}]."""
+    state = chrome_read(t, "Local State")
+    if state is None:
+        raise RuntimeError(f"no Chrome profile list on {t.host} (is Chrome installed for this user, and started once?)")
+    cache = (state.get("profile") or {}).get("info_cache") or {}
+    mapped = TARGET_CHROME.get(t.host, {})
+    out = []
+    for d, v in sorted(cache.items()):
+        prefs = chrome_read(t, f"{d}/Preferences") if CHROME_DIR.fullmatch(d) else None
+        web = [a.get("email", "").lower() for a in ((prefs or {}).get("account_info") or []) if a.get("email")]
+        out.append({"dir": d, "name": v.get("name") or "", "chrome": (v.get("user_name") or "").lower(), "web": web,
+                    "mapped": sorted(a for a, f in mapped.items() if f == d)})
+    return out
+
+
+def chrome_pick(account, profiles, mapped, given=None):
+    """chrome-profile D1: (folder, how) — --profile, the targets file's map, the Chrome sign-in, the web sign-in.
+    None or several at the deciding step raise ValueError naming the profiles."""
+    acct = account.strip().lower()
+    if given:
+        if not CHROME_DIR.fullmatch(given) or given.strip(" .") != given:
+            raise ValueError(f"--profile {given!r} is not a profile folder name (letters, digits, space, _ . -)")
+        return given, "--profile"
+    if acct in mapped:
+        return mapped[acct], "the targets file's chrome_profiles"
+    for key, how in (("chrome", "its Chrome sign-in"), ("web", "its web sign-in")):
+        hit = [p["dir"] for p in profiles if (acct == p[key] if key == "chrome" else acct in p[key])]
+        if len(hit) == 1:
+            return hit[0], how
+        if len(hit) > 1:
+            raise ValueError(f"{account} is signed in {'to Chrome' if key == 'chrome' else 'on the web'} in {len(hit)} "
+                             f"profiles ({', '.join(hit)}); say which one in the "
+                             f"target's chrome_profiles: {{{account}: <folder>}}, or give --profile")
+    raise ValueError(f"no Chrome profile here is signed in to {account}; sign in once in a profile of its own, then "
+                     f"add chrome_profiles: {{{account}: <folder>}} to the target, or give --profile")
+
+
+def chrome_profile_lines(profiles):
+    return [f"{p['dir']!r} ({p['name']}): Chrome sign-in {p['chrome'] or '-'}; web {', '.join(p['web']) or '-'}"
+            + (f"; mapped: {', '.join(p['mapped'])}" if p["mapped"] else "") for p in profiles]
+
+
+def chrome_start_cmd(t, folder, url):
+    """chrome-profile D2: the command that starts Chrome in that profile in the desktop session."""
+    if not CHROME_DIR.fullmatch(folder):
+        raise ValueError(f"profile folder {folder!r} refused")
+    if url and not re.fullmatch(r"https?://[^\s\"'^&|<>%]+", url):
+        raise ValueError(f"--url {url!r}: an http(s) address without spaces, quotes or & | < > ^ %")
+    if t.mac:
+        return ("open -na 'Google Chrome' --args " + shlex_quote(f"--profile-directory={folder}") + " --new-window"
+                + (" " + shlex_quote(url) if url else ""))
+    tr = f'cmd /c start \\"\\" chrome --profile-directory=\\"{folder}\\" --new-window' + (f" {url}" if url else "")
+    return (f'schtasks /create /tn desktape-chrome /tr "{tr}" /sc once /st 23:59 /it{rl_flag(t)} /f >nul '
+            f'&& schtasks /run /tn desktape-chrome >nul & schtasks /delete /tn desktape-chrome /f >nul')
+
+
+def chrome_windows(cua):
+    """Chrome's browser windows: on Windows a bubble (translate, save password) is a window of its own without
+    " - Google Chrome" in its title (measured), and is never one of them."""
+    want = "Google Chrome" if cua.mac else "chrome"
+    return [w for w in cua.call("list_windows", {})[0].get("windows", []) if app_is(w, want) and w.get("title")
+            and (cua.mac or " - Google Chrome" in w["title"])]
+
+
+def chrome_new_window(before, after):
+    """chrome-profile D3: the new window with the largest area (a translate bubble is a window of its own)."""
+    old = {w.get("window_id") for w in before}
+    area = lambda x: (x.get("bounds") or {}).get("width", 0) * (x.get("bounds") or {}).get("height", 0)
+    return max((w for w in after if w.get("window_id") not in old), key=area, default=None)
+
+
+def cmd_chrome(a):
+    """chrome-profile: a new Chrome window in an account's own profile, in front (the last active Chrome window)."""
+    if not a.list and not a.account and not a.profile:
+        print("FAILED: give --account EMAIL (or --profile DIR), or --list")
+        return 2
+    with box_lock(a.host, "chrome", queue=queue_wanted(a)) as lk:
+        t = Target(a.host)
+        try:
+            profiles = chrome_profiles(t)
+        except RuntimeError as e:
+            print(f"FAILED: {e}")
+            return 1
+        if a.list:
+            print("\n".join(chrome_profile_lines(profiles)) or "no Chrome profile")
+            return 0
+        try:
+            folder, how = chrome_pick(a.account or "", profiles, TARGET_CHROME.get(t.host, {}), a.profile)
+            cmd = chrome_start_cmd(t, folder, a.url)
+        except ValueError as e:
+            print(f"FAILED: {e}\nnothing was started; the profiles here:\n  " + "\n  ".join(chrome_profile_lines(profiles)))
+            return 1
+        if folder not in {p["dir"] for p in profiles}:
+            logger.warning("chrome: profile %r is new on %s; Chrome creates it empty", folder, t.host)
+        run_dir = new_run_dir("chrome", "adhoc")
+        cua = Cua(a.host, os.path.join(run_dir, "audit.jsonl"))
+        try:
+            lk.status(state="running", step=f"chrome {folder}")
+            before = chrome_windows(cua)
+            r = t.sh(cmd)
+            if r.returncode:
+                print(f"FAILED: Chrome did not start on {t.host}: {(r.stderr or r.stdout).strip()[-200:]}")
+                return 1
+            logger.info("chrome: started profile %r on %s (%s)%s", folder, t.host, how, f", {a.url}" if a.url else "")
+            new, end = None, time.time() + CHROME_WAIT
+            while new is None and time.time() < end:
+                time.sleep(0.8)
+                new = chrome_new_window(before, chrome_windows(cua))
+            if new is None:
+                print(f"FAILED: no new Chrome window within {CHROME_WAIT:g} s after starting profile {folder!r}")
+                return 1
+            run = Runner(cua, "test")
+            app = new.get("app_name") or "chrome"
+            if a.only:
+                mini = TARGET_TIDY.get(t.host) == "minimize"
+                for w in before:
+                    if w.get("minimized") or (cua.mac and w.get("is_on_screen") is False):
+                        continue
+                    if mini:
+                        run.minimise_window(app, w, "chrome --only on a tidy: minimize target")
+                    else:
+                        run.close_program(app, w["pid"], w, ["cmd", "shift", "w"] if cua.mac else ["alt", "f4"],
+                                          TIDY_WAIT, True)
+                logger.info("chrome --only: %s %d other Chrome window(s)", "minimised" if mini else "closed", len(before))
+            run.raise_exact(app, new)
+            end = time.time() + 5           # the title is "Untitled" until the page has loaded (measured)
+            while time.time() < end and a.url:
+                now = next((w for w in chrome_windows(cua) if w.get("window_id") == new["window_id"]), new)
+                if now.get("title") != new.get("title"):
+                    new = now
+                    break
+                time.sleep(0.5)
+            print(f"opened: profile {folder!r} ({how}); in front: {new.get('title')!r}"
+                  + (f"\nother Chrome windows {'minimised' if TARGET_TIDY.get(t.host) == 'minimize' else 'closed'}: {len(before)}"
+                     if a.only and before else ""))
+            lk.status(state="ok", step=f"chrome {folder}")
+            return 0
+        except OutcomeFailed as e:
+            print(f"FAILED: {e}")
+            lk.status(state="ok", step="chrome", error=str(e)[:300])
+            return 1
+        finally:
+            cua.close()
+
+
 def cmd_grant(a):
     """real-click-policy D3b: answer one macOS system prompt that the target profile's `grants:` names."""
     with box_lock(a.host, f"grant {a.button}", queue=queue_wanted(a)) as lk:
@@ -8580,6 +8769,49 @@ def selftest_run_level():
         logger.setLevel(level)
 
 
+def selftest_chrome_profile():
+    """chrome-profile: the D1 order, ambiguity and bad folders refused, the start commands, the new window by diff."""
+    profs = [{"dir": "Default", "name": "a", "chrome": "", "web": ["x@ex.org"], "mapped": []},
+             {"dir": "Profile 1", "name": "b", "chrome": "x@ex.org", "web": ["x@ex.org"], "mapped": []},
+             {"dir": "Profile 3", "name": "c", "chrome": "y@ex.org", "web": [], "mapped": []},
+             {"dir": "Profile 4", "name": "d", "chrome": "y@ex.org", "web": ["z@ex.org"], "mapped": []}]
+    assert chrome_pick("X@ex.org", profs, {}) == ("Profile 1", "its Chrome sign-in")      # Chrome sign-in before web
+    assert chrome_pick("z@ex.org", profs, {}) == ("Profile 4", "its web sign-in")
+    assert chrome_pick("y@ex.org", profs, {"y@ex.org": "Profile 3"})[0] == "Profile 3"     # the map decides
+    assert chrome_pick("y@ex.org", profs, {}, given="Test Profile") == ("Test Profile", "--profile")
+    for bad in (("y@ex.org", {}), ("w@ex.org", {})):
+        try:
+            chrome_pick(bad[0], profs, bad[1]); raise AssertionError(f"{bad[0]} picked")
+        except ValueError as e:
+            assert "chrome_profiles" in str(e), e
+    for folder in ('a" & calc', "..", "a/b", " x"):
+        try:
+            chrome_pick("y@ex.org", profs, {}, given=folder); raise AssertionError(f"{folder!r} accepted")
+        except ValueError:
+            pass
+    try:
+        check_chrome_profiles("t.yaml", "box", {"y@ex.org": "a\\b"}); raise AssertionError("bad map accepted")
+    except ValueError:
+        pass
+    assert check_chrome_profiles("t.yaml", "box", {"Y@ex.org": "Test Profile"}) == {"y@ex.org": "Test Profile"}
+    class T:
+        host, mac = "x@chrome-test", False
+        def sh(self, cmd, check=False, input=None):
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+    win = chrome_start_cmd(T(), "Profile 1", "https://example.com/a?b=1")
+    assert '/it' in win and '--profile-directory=\\"Profile 1\\" --new-window https://example.com/a?b=1' in win, win
+    T.mac = True
+    assert chrome_start_cmd(T(), "Test Profile", None) == "open -na 'Google Chrome' --args '--profile-directory=Test Profile' --new-window"
+    for url in ("javascript:alert(1)", "https://a/?x=1&calc", "https://a/ b"):
+        try:
+            chrome_start_cmd(T(), "Default", url); raise AssertionError(f"{url} accepted")
+        except ValueError:
+            pass
+    b = lambda i, w, h: {"window_id": i, "bounds": {"width": w, "height": h}}
+    assert chrome_new_window([b(1, 900, 900)], [b(1, 900, 900), b(2, 300, 80), b(3, 1200, 800)])["window_id"] == 3
+    assert chrome_new_window([b(1, 9, 9)], [b(1, 9, 9)]) is None
+
+
 def selftest_win_home():
     """record-segments: a profile folder with "á" is read as UTF-8 (base64), and a cmd line names it by %USERPROFILE%."""
     home = "C:\\Users\\Kiss \u00c1d\u00e1m"
@@ -10747,6 +10979,7 @@ def selftest():
     selftest_run_level()
     selftest_browser_page()
     selftest_win_home()
+    selftest_chrome_profile()
     selftest_panel_audit()
     for cmd in ("run", "look", "act", "lock", "unlock", "targets", "doctor", "status", "tidy", "record", "pair", "unpair",
                 "knowledge", "book", "unbook", "handover", "bookings", "panel", "find", "grant", "wait"):
@@ -11151,6 +11384,13 @@ def main():
     p.add_argument("--name", help="the video's name (default: screen)")
     p.add_argument("--on-dead", choices=("fail", "alert"), default="fail",
                    help="a recording that stops growing: stop and exit 1 (fail, default), or only alert")
+    p = sub.add_parser("chrome", help="a new Chrome window in an account's own profile, in front (chrome-profile)")
+    p.add_argument("--account", metavar="EMAIL", help="the Google account whose profile to open")
+    p.add_argument("--profile", metavar="DIR", help="the profile folder itself (Default, Profile 1, ...)")
+    p.add_argument("--url", help="an http(s) address to open in the new window")
+    p.add_argument("--only", action="store_true", help="close the other Chrome windows (minimise them on a tidy: minimize target)")
+    p.add_argument("--list", action="store_true", help="list the target's Chrome profiles and their accounts")
+    queued.append(p)
     p = sub.add_parser("tidy", help="close every program with a window except the kept ones (scene-tidy)")
     p.add_argument("--keep", action="append", default=[], metavar="NAME", help="a program name or a window title's start")
     p.add_argument("--minimize", action="append", default=[], metavar="NAME", help="a program name or a window title's start to minimise")
@@ -11191,7 +11431,7 @@ def main():
             ap.error("no target: pass --target NAME or --host user@host, set DESKTAPE_TARGET or DESKTAPE_HOST, "
                      f"or name a default in {targets_path()}")
         return {"run": cmd_run, "look": cmd_look, "act": cmd_act, "lock": cmd_lock, "unlock": cmd_unlock,
-                "status": cmd_status, "tidy": cmd_tidy, "grant": cmd_grant, "wait": cmd_wait, "record": cmd_record, "book": cmd_book,
+                "status": cmd_status, "tidy": cmd_tidy, "chrome": cmd_chrome, "grant": cmd_grant, "wait": cmd_wait, "record": cmd_record, "book": cmd_book,
                 "unbook": cmd_unbook, "handover": cmd_handover, "find": cmd_find}[a.cmd](a)
     except TargetBusy as e:        # box-lock D3: another session drives this target
         print(f"desktape: {e}", file=sys.stderr)

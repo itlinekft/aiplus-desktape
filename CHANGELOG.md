@@ -5,6 +5,13 @@ The plugin's versions, newest first ([Keep a Changelog](https://keepachangelog.c
 
 ## [Unreleased]
 
+### Added
+- **`desktape chrome --account EMAIL`** (`chrome-profile`): a new Chrome window in that Google account's own profile,
+  in front, so a sign-in (Claude Desktop's too: it opens in the last active Chrome window) lands in the right account.
+  The profile comes from the target's new `chrome_profiles:` map, else from the one profile signed in to the account;
+  none or several stop with the profiles listed. `--only` closes the other Chrome windows (minimises them on a
+  `tidy: minimize` machine); `--list` prints each profile with its accounts.
+
 ## [0.8.5] - 2026-12-04
 
 ### Added

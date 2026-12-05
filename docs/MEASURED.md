@@ -1040,6 +1040,28 @@ page. Asked by a project that reads a delivered mail's headers in a test account
 | `act '{hotkey: [win, r]}' '{type: notepad}'` with the guard | refused before any tool call: "type right after a Win-key hotkey: say where it goes …" |
 | `look --window '{"title": " - Google Chrome", "suffix": true, "app": "chrome"}'` | read the first Chrome window in the list |
 
+## 2026-12-05: a Chrome window in an account's own profile (`chrome-profile`)
+
+**Machines:** the Windows VM (Hungarian Windows 11, Chrome, three profiles, none signed in to Chrome), the Windows 11
+test PC and the Mac mini (macOS 26.4, Chrome 158; a person's machine, `tidy: minimize`) for the profile lists. Cua
+Driver 0.55.0. Neutral pages only (`example.com/.org/.net`, `www.iana.org`); nothing signed in or out.
+
+| What | Result |
+|---|---|
+| `Local State` → `profile.info_cache` on the three machines | 3, 3 and 6 profiles; `user_name` set only on a profile signed in to Chrome itself; on the Mac two profiles have the same Chrome sign-in |
+| `<folder>/Preferences` → `account_info` | the web sign-ins; a profile with no Chrome sign-in can list one; on the Mac one account is a web sign-in in two profiles |
+| one-off `/it` task: `cmd /c start "" chrome --profile-directory="<folder>" --new-window <url>`, Chrome running and not | a new window of that profile each time, in the running Chrome's process; first title `Névtelen - Google Chrome` until the page loads |
+| the window titles (VM) | `<page> - Google Chrome`, no profile name; a translate bubble came as its own window `Szeretné kérni az oldal lefordítását?` |
+| `chrome --account <web-signed-in account> --url https://example.com/ --only` (VM, 3 other windows) | profile found by its web sign-in; the 3 others closed with Alt+F4 (their bubbles went with them); the new window in front |
+| then `chrome --account … --url https://www.iana.org/`, then `start "" https://example.org/` in the desktop session | the link opened as a tab in the window `chrome` had just opened (its title changed to `Example Domain`), not in the two older windows |
+| `chrome --account <account not signed in anywhere>` (test PC) | nothing started; the three profiles listed with their accounts |
+| `chrome --account <account in two profiles>` (Mac) | nothing started: "signed in on the web in 2 profiles (Default and another)" |
+| `chrome --profile "<a test profile>" --url https://example.com/` (Mac) | `open -na …` started it; a new window `Example Domain` in front |
+| `bring_to_front` of that window a minute later (Mac) | not verified ("focused=false, front_in_process_on_display=false"); the window was closed shortly after, not by desktape |
+
+Not measured: `--only` on a Mac (Cmd+Shift+W, or minimising on a `tidy: minimize` machine); Claude Desktop's own
+sign-in landing in the last active window (reported by the owner, 2026-12-05; a shell-opened link did, above).
+
 ## Not tested yet
 
 - Cowork: desktape inside a Cowork session, in the cloud or on the user's own computer.
