@@ -40,6 +40,14 @@ targets:
     chrome_profiles:                    # optional: a Google account's own Chrome profile folder (`desktape chrome --list`)
       tester@example.com: Profile 2
 
+  linux-box:
+    host: linux-box.example.lan
+    user: desktape
+    os: linux                           # GNOME on X11; Cua Driver's Linux build in ~/.local/bin (docs/setup-target.md, Linux)
+    machine: vm-host                    # optional: targets that are one machine (a VM and its host) share one lock and bookings
+    display: ":1"                       # optional, Linux: the session's DISPLAY when it is not found (also xauthority:, dbus:)
+    label: "Linux host of the test VM"
+
   this-machine:
     host: local                         # desktape running on the target itself (Windows or macOS)
     label: "This Windows machine"

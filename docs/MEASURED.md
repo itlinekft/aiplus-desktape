@@ -1091,8 +1091,35 @@ The first start also printed "tidy: … is not in front after bring_to_front": C
 oldalakat?" (restore pages) bubble of its own after the VM had been switched off; the address itself opened.
 Not measured: an address with `%` on a Mac (it is single-quoted for `sh`; covered by the selftest only).
 
+## 2026-12-05: a Linux desktop as a target (`linux-target`)
+
+**Machine:** a Linux test machine (Ubuntu 22.04.5, GNOME on X11, one 1920×1080 monitor, logged in at the console),
+the host of a Windows test VM, booted into a mode where the VM does not run. Cua Driver 0.55.0, its Linux x86_64
+build (`cua-driver-rs-0.55.0-linux-x86_64-binary.tar.gz`, SHA-256 checked against the release's `checksums.txt`),
+copied to `~/.local/bin/cua-driver`: no package installed, no root. Controller: Linux, over SSH.
+
+```bash
+cua-driver doctor          # on the target, in the desktop session's environment
+python3 desktape.py --target <linux-target> look --window "<a Chrome window's title>"
+python3 desktape.py --target <linux-target> act --window "<the same title>" '{key: shift}'
+python3 desktape.py --target <linux-target> record --seconds 8 --name linux-first
+```
+
+| What | Result |
+|---|---|
+| `cua-driver doctor` | X11 display found, AT-SPI bus reachable, telemetry off; it needs libX11, libXi, libxkbcommon, which GNOME has |
+| the desktop session's environment from `gnome-shell`'s `/proc/<pid>/environ` | `DISPLAY=:1`, the GDM `Xauthority`, the session bus: all three found |
+| `look` on a Chrome window | 1.5 s; 36 compact lines (`Button "Reload" (press)`, `Edit "Address and search bar" (activate)`) |
+| … with two Chrome windows open | the driver read the **other** window: Chrome's tree titles end in the profile name, the window list's do not. `look` now says so in its header |
+| `act '{key: shift}'` | 2.6 s with the reads around it; `press_key` 152 ms |
+| `record --seconds 8` | ok, one segment, H.264 1920×1080, 9.6 s, 737 KB |
+| a tree without accessibility (a Tk program) | only the window line; the driver reports the read as degraded |
+| a booking made on the VM's target, then `look` on the host's target (both `machine:` the same) | refused, naming the booking |
+
+Not measured yet: a click by element, typing, a tape run, a captioned video, Wayland, and the daemon started by desktape itself (here it was started by hand with the same `setsid -f cua-driver serve`).
+
 ## Not tested yet
 
 - Cowork: desktape inside a Cowork session, in the cloud or on the user's own computer.
-- Linux as a target (Linux runs only as the controller).
+- Linux as a target beyond the first look, key and recording above (2026-12-05).
 - A plain Claude Desktop chat without a shell.

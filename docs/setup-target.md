@@ -222,9 +222,20 @@ The full steps, with checks, are in [`macos-setup.md`](macos-setup.md); in short
 
 ## Linux
 
-**As a target: not supported yet.** Cua Driver publishes Linux builds, but desktape has not been made or measured
-to drive a Linux desktop; say so to the person and stop here for this computer. (Linux works as the
-**controller**: `pip install -r requirements.txt`, then `python3 desktape.py doctor`.)
+**As a target: first steps measured** (2026-12-05, Ubuntu 22.04 with GNOME on X11: `look`, a key, `record`; see
+`docs/MEASURED.md`). Wayland is not supported yet. Linux also works as the **controller**: `pip install -r
+requirements.txt`, then `python3 desktape.py doctor`.
+
+1. **SSH server:** `sudo apt install openssh-server`, the controller's key in `~/.ssh/authorized_keys`.
+2. **Cua Driver:** download `cua-driver-rs-<version>-linux-x86_64-binary.tar.gz` of the pinned release (`DRIVER_VERSION`
+   in `desktape.py`) from `github.com/trycua/cua/releases`, check its SHA-256 against the release's
+   `checksums.txt`, and copy `cua-driver` to `~/.local/bin/`. No root, no package.
+3. **Accessibility:** GNOME has the AT-SPI bus on; `~/.local/bin/cua-driver doctor`, run in the desktop session,
+   shows `X11 connection: connected` and `AT-SPI: … reachable`.
+4. **The profile:** `os: linux` in the target's entry. desktape finds the logged-in session's `DISPLAY`,
+   `XAUTHORITY` and session bus from that session's own process; `display:`, `xauthority:` and `dbus:` override
+   them. The daemon is started on first use (`cua-driver serve`, its log in `~/.cache/cua-driver/serve.log`).
+5. **A VM and its host:** give both targets the same `machine:` so they share one lock and one booking list.
 
 ---
 

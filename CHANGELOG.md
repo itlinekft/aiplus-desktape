@@ -5,6 +5,14 @@ The plugin's versions, newest first ([Keep a Changelog](https://keepachangelog.c
 
 ## [Unreleased]
 
+### Added
+- **A Linux desktop as a target** (`linux-target`): `os: linux` (or a host whose `uname` says Linux) connects to Cua
+  Driver's Linux build in `~/.local/bin` over SSH, in the logged-in desktop session's environment, found from that
+  session's own process. The AT-SPI tree reads like a Windows one (`push button` → `Button`, `entry` → `Edit`). Measured
+  on GNOME/X11: `look`, a key, `record`. Wayland is not supported yet.
+- **`machine:` in a target profile:** targets that are one machine (a VM and its host) share one lock and one booking
+  list, so a booking through either keeps the other out.
+
 ### Fixed
 - **`chrome --url` takes a percent-encoded address** (`chrome-url-percent`): on macOS any http(s) address without
   whitespace; on Windows `%` before two hex digits, refused only when the text between two signs names a variable

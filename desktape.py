@@ -61,6 +61,8 @@ TARGET_TIDY = {}      # host string -> "minimize" when tidy must close nothing t
 TARGET_USE = {}       # host string -> "test" | "personal" (real-click-policy D2)
 TARGET_GRANTS = {}    # host string -> [{owner, text, button, decision}] (real-click-policy D3b)
 TARGET_CHROME = {}    # host string -> {account (lower case): Chrome profile folder} (chrome-profile D1)
+TARGET_MACHINE = {}   # host string -> the machine it shares one lock and booking list with (linux-target D4)
+TARGET_SESSION = {}   # host string -> {DISPLAY, XAUTHORITY, DBUS_SESSION_BUS_ADDRESS} a Linux profile names (linux-target D2)
 # agent-efficiency D3: the driver tools that only read; any other call may change the screen
 READ_TOOLS = {"list_windows", "get_window_state", "get_recording_state", "get_desktop_state", "get_screen_size",
               "screenshot"}
@@ -84,7 +86,7 @@ def host_default():
 SSH_OPTS = {}         # host string -> extra ssh/scp options, from the target's profile (an identity file)
 HOMES = {}            # host string -> the target user's home folder, asked once
 TARGET_FIELDS = {"host", "user", "identity", "label", "note", "alert_cmd", "call_deadline", "os", "paired", "driver",
-                 "tidy", "use", "grants", "chrome_profiles"}
+                 "tidy", "use", "grants", "chrome_profiles", "machine", "display", "xauthority", "dbus"}
 TIDY_MODES = ("close", "minimize")
 USES = ("test", "personal")        # real-click-policy D2
 GRANT_FIELDS = {"owner", "text", "button", "decision"}     # real-click-policy D3b: all four required
@@ -114,6 +116,8 @@ def load_targets(path=None):
         TARGET_USE.clear()
         TARGET_GRANTS.clear()
         TARGET_CHROME.clear()
+        TARGET_MACHINE.clear()
+        TARGET_SESSION.clear()
         DRIVER_PINS_READ[0] = os.path.getmtime(path)
     for name, t in targets.items():
         if not isinstance(t, dict) or not t.get("host"):
@@ -139,6 +143,16 @@ def load_targets(path=None):
             TARGET_GRANTS[ssh_host(t)] = check_grants(path, name, t["grants"])
         if t.get("chrome_profiles") is not None:  # chrome-profile D1: an account's own Chrome profile on this machine
             TARGET_CHROME[ssh_host(t)] = check_chrome_profiles(path, name, t["chrome_profiles"])
+        if t.get("machine") is not None:          # linux-target D4: targets that are one machine share one lock
+            if not re.fullmatch(r"[\w.@-]+", str(t["machine"])):
+                raise ValueError(f"{path}: target {name!r} has machine {t['machine']!r}; use letters, digits, . @ - _")
+            TARGET_MACHINE[ssh_host(t)] = str(t["machine"])
+        session = {v: str(t[k]) for k, v in LINUX_SESSION_KEYS.items() if t.get(k) is not None}
+        if session:                               # linux-target D2: the desktop session, when it is not found
+            if t.get("os") not in (None, "linux"):
+                raise ValueError(f"{path}: target {name!r}: {', '.join(sorted(k for k in LINUX_SESSION_KEYS if t.get(k)))} "
+                                 "only apply to a Linux target")
+            TARGET_SESSION[ssh_host(t)] = session
     if doc.get("default") and doc["default"] not in targets:
         raise ValueError(f"{path}: default {doc['default']!r} is not a target; known: {sorted(targets)}")
     return {"default": doc.get("default"), "targets": targets, "path": path}
@@ -291,8 +305,17 @@ def rl_flag(t):
 # macos-target D1: on a Mac the installer links this into /Applications/CuaDriver.app; `mcp` proxies to the app's
 # daemon, which holds the Accessibility and Screen Recording grants (not SSH, not this process)
 MAC_DRIVER = "~/.local/bin/cua-driver"
-OSES = ("windows", "macos")
-TARGET_OS = {}        # host string -> "windows" | "macos": a profile's `os:`, or asked once (macos-target D2)
+OSES = ("windows", "macos", "linux")
+TARGET_OS = {}        # host string -> "windows" | "macos" | "linux": a profile's `os:`, or asked once (macos-target D2)
+LINUX_SESSION_KEYS = {"display": "DISPLAY", "xauthority": "XAUTHORITY", "dbus": "DBUS_SESSION_BUS_ADDRESS"}
+LINUX_DRIVER = "~/.local/bin/cua-driver"      # linux-target D1: the pinned release's Linux build, user-local
+# linux-target D2: the logged-in desktop session's environment, read from its own process: the newest gnome-shell,
+# else the newest process of this user with a DISPLAY. A profile's display/xauthority/dbus win over what is found.
+LINUX_SESSION_PRELUDE = (
+    'for p in $(pgrep -u "$(id -u)" -n gnome-shell) $(pgrep -u "$(id -u)" | sort -rn); do '
+    '[ -r /proc/$p/environ ] && tr "\\0" "\\n" < /proc/$p/environ | grep -q "^DISPLAY=" && { '
+    'eval "$(tr "\\0" "\\n" < /proc/$p/environ | grep -E "^(DISPLAY|XAUTHORITY|DBUS_SESSION_BUS_ADDRESS)=" '
+    '| sed "s/\'/\'\\\\\'\'/g; s/^\\([A-Z_]*\\)=\\(.*\\)$/export \\1=\'\\2\'/")"; break; }; done; ')
 
 
 def local_os():
@@ -317,9 +340,7 @@ def target_os(host, opts=None):
         logger.warning("could not ask %s for its OS (%s); assuming Windows", host, r.stderr.strip()[:200])
         return "windows"
     name = r.stdout.strip()
-    if name == "Linux":
-        raise SystemExit(f"desktape: {host} is a Linux machine; Linux targets are not supported yet")
-    TARGET_OS[host] = "macos" if name == "Darwin" else "windows"
+    TARGET_OS[host] = {"Darwin": "macos", "Linux": "linux"}.get(name, "windows")    # linux-target
     logger.debug("target %s runs %s (uname: %r)", host, TARGET_OS[host], name or "none")   # lean-look D2
     return TARGET_OS[host]
 
@@ -350,12 +371,31 @@ class Target:
         self.host, self.local = host, host == "local"
         self.opts = ssh_opts(host)      # target-profiles: the profile's identity file; find-moved-target D2
         if self.local and local_os() not in OSES:
-            raise SystemExit("desktape: --host local drives the driver on this machine, which must be Windows or macOS")
+            raise SystemExit("desktape: --host local drives the driver on this machine, which must be Windows, macOS or Linux")
         self.os = target_os(host, self.opts)
         self.mac = self.os == "macos"
+        self.linux = self.os == "linux"           # linux-target
+
+    linux = False         # a test's own Target may set only `mac`
+
+    @property
+    def posix(self):
+        """sh commands, / paths, $HOME: macOS and Linux (linux-target)."""
+        return bool(self.mac or self.linux)
+
+    def linux_env(self, driver_env=True):
+        """linux-target D2: the shell prelude that exports the desktop session's environment (found, then the
+        profile's own keys), and the driver's privacy switches."""
+        sets = "".join(f"export {k}={shlex_quote(v)}; " for k, v in TARGET_SESSION.get(self.host, {}).items())
+        drv = "".join(f"export {k}={v}; " for k, v in DRIVER_ENV.items()) if driver_env else ""
+        return LINUX_SESSION_PRELUDE + sets + drv
 
     def mcp(self):
         """(argv, env) that start `cua-driver mcp` speaking MCP on stdio."""
+        if self.linux:                            # linux-target D1, D2
+            if self.local:
+                return [os.path.expanduser(LINUX_DRIVER), "mcp"], {**os.environ, **DRIVER_ENV}
+            return ["ssh", "-o", "BatchMode=yes", *self.opts, self.host, self.linux_env() + f"exec {LINUX_DRIVER} mcp"], None
         if self.mac:
             if self.local:
                 return [os.path.expanduser(MAC_DRIVER), "mcp"], {**os.environ, **DRIVER_ENV}
@@ -377,8 +417,8 @@ class Target:
         """The target user's home folder, as the target writes it (cached per host)."""
         if self.host not in HOMES:
             if self.local:
-                HOMES[self.host] = os.path.expanduser("~") if self.mac else os.environ.get("USERPROFILE", "")
-            elif self.mac:
+                HOMES[self.host] = os.path.expanduser("~") if self.posix else os.environ.get("USERPROFILE", "")
+            elif self.posix:
                 HOMES[self.host] = self.sh("echo $HOME").stdout.strip()
             else:
                 HOMES[self.host] = win_home(self)
@@ -386,14 +426,14 @@ class Target:
 
     def mkdir(self, rel):
         """A folder under the home folder, made if missing."""
-        if self.mac:
+        if self.posix:
             self.sh(f'mkdir -p "$HOME/{rel}"')
         else:
             win = rel.replace("/", "\\")
             self.sh(f'if not exist "%USERPROFILE%\\{win}" mkdir "%USERPROFILE%\\{win}"')
 
     def path(self, rel):
-        return os.path.join(os.path.expanduser("~") if self.mac else os.environ.get("USERPROFILE", ""), *rel.split("/"))
+        return os.path.join(os.path.expanduser("~") if self.posix else os.environ.get("USERPROFILE", ""), *rel.split("/"))
 
     def put(self, local_path, rel):
         if self.local:
@@ -413,7 +453,7 @@ class Target:
         megadott elérési utat", measured 2026-11-14), while %USERPROFILE% works."""
         if path.isascii():              # nothing to mangle
             return path
-        home = "" if self.mac or self.local else self.home()
+        home = "" if self.posix or self.local else self.home()
         # a path read back from cmd (ffmpeg's, found by a probe) has the console's U+FFFD where the home has "á"
         for h in (home, re.sub(r"[^\x00-\x7f]", "\ufffd", home)) if home else ():
             if path.lower().startswith(h.lower()):
@@ -424,7 +464,11 @@ class Target:
         """record-liveness: ffmpeg's full path on the target, or None (cached per host). macOS: Homebrew's
         ffmpeg-full (drawtext); Windows: see find_ffmpeg_win."""
         if self.host not in FFMPEGS:
-            if self.mac:
+            if self.linux:                        # linux-target: the distribution's ffmpeg
+                found = shutil.which("ffmpeg") if self.local else \
+                    (self.sh("command -v ffmpeg").stdout.strip().splitlines() or [None])[-1]
+                FFMPEGS[self.host] = found or None
+            elif self.mac:
                 ok = os.path.exists(FFMPEG_MAC) if self.local else \
                     self.sh(f'test -x {FFMPEG_MAC} && echo yes').stdout.strip() == "yes"
                 FFMPEGS[self.host] = FFMPEG_MAC if ok else None
@@ -445,7 +489,7 @@ class Target:
                 return os.path.getsize(path)
             except OSError:
                 return None
-        out = self.sh(f'stat -f %z "{path}" 2>/dev/null' if self.mac else
+        out = self.sh(f'stat -f %z "{path}" 2>/dev/null' if self.mac else f'stat -c %s "{path}" 2>/dev/null' if self.linux else
                       f'for %I in ("{self.cmd_path(path)}") do @echo %~zI').stdout
         out = out.strip().splitlines()[-1].strip() if out.strip() else ""
         return int(out) if out.isdigit() else None
@@ -482,7 +526,8 @@ PIPE_REFUSED = "(os error 233)"                     # Windows: the daemon closed
 PIPE_DENIED = "(os error 5)"           # Windows: another account's daemon holds the pipe (standard-user-daemon)
 FOREGROUND_REFUSED = "foreground activation failed"     # bring_to_front: raised, but Windows kept the focus
 MAC_FRONT_UNVERIFIED = "was not verified as the frontmost"   # bring_to_front on macOS: raised, focus not confirmed
-SETUP_DOC = {"windows": "docs/windows-setup.md section 3", "macos": "docs/macos-setup.md steps 2 and 3"}
+SETUP_DOC = {"windows": "docs/windows-setup.md section 3", "macos": "docs/macos-setup.md steps 2 and 3",
+             "linux": "docs/setup-target.md, Linux"}
 
 
 def start_daemon(host):
@@ -493,6 +538,11 @@ def start_daemon(host):
     if t.mac:
         t.sh("open -n -g -a CuaDriver --args serve", check=True)
         time.sleep(2)
+        return
+    if t.linux:          # linux-target D2: in the desktop session's environment, detached from this SSH session
+        t.sh(t.linux_env() + f"mkdir -p ~/.cache/cua-driver && cd ~ && setsid -f {LINUX_DRIVER} serve "
+             "> ~/.cache/cua-driver/serve.log 2>&1 < /dev/null", check=True)
+        time.sleep(3)
         return
     t.sh('if not exist "%USERPROFILE%\\desktape" mkdir "%USERPROFILE%\\desktape"')
     t.put(os.path.join(HERE, "windows", "cua-serve.ps1"), "desktape/cua-serve.ps1")
@@ -547,21 +597,21 @@ class Cua:
         self.host, self.on_blocked = host, None     # on_blocked(tool, args, waited): the status hook (D5)
         self.acts = 0          # agent-efficiency D3: calls that may change the screen, so a kept read is stale
         t = Target(host)
-        self.mac, self.last = t.mac, {}
+        self.mac, self.linux, self.last = t.mac, t.linux, {}
         try:
-            if not t.mac and not t.local:
+            if not t.posix and not t.local:
                 known_pipe(host)
             try:
                 self._connect(host)
             except RuntimeError as e:
-                if PIPE_DENIED not in str(e) or t.mac or t.local or host in PIPES:
+                if PIPE_DENIED not in str(e) or t.posix or t.local or host in PIPES:
                     raise
                 remember_pipe(host, account_pipe(host))
                 logger.info("the driver pipe on %s belongs to another account's daemon; this account's own: %s",
                             host, PIPES[host])
                 self._connect(host)
         except RuntimeError as e:
-            refused = PIPE_REFUSED in str(e) and not t.mac and not t.local
+            refused = PIPE_REFUSED in str(e) and not t.posix and not t.local
             if NO_DAEMON not in str(e) and MAC_NO_DAEMON not in str(e) and not refused:
                 raise
             if not autostart:      # booking-and-panel D6: a watcher never changes the target
@@ -683,6 +733,10 @@ class Cua:
             for e in sc.get("elements") or []:
                 mac_element(e)
             text = mac_values(text, sc.get("elements") or [])
+        if getattr(self, "linux", False) and tool == "get_window_state":
+            text = linux_tree(sc.get("tree_markdown") or text)      # linux-target D3: the Windows vocabulary
+            for e in sc.get("elements") or []:
+                linux_element(e)
         if tool == "get_window_state":
             text = mark_passwords(text, sc.get("elements") or [])
         return sc, text
@@ -886,7 +940,8 @@ class BoxLock:
     def __init__(self, host, directory=None, alive=pid_alive, now=time.time, exclusive=False):
         self.dir, self.host, self.alive, self.now = directory or lock_dir(), host, alive, now
         self.exclusive = exclusive      # exclusive-act D2: no other process of this holder while this one runs
-        self.path = os.path.join(self.dir, re.sub(r"[^\w.@-]+", "_", host) + ".json")
+        key = TARGET_MACHINE.get(host, host)     # linux-target D4: targets that are one machine share one lock
+        self.path = os.path.join(self.dir, re.sub(r"[^\w.@-]+", "_", key) + ".json")
         self.mutex = self.path[:-len(".json")] + ".mutex"
         self.bookings_path = self.path[:-len(".json")] + ".bookings.json"     # booking-and-panel D1
         self.queue_path = self.path[:-len(".json")] + ".queue.json"           # fast-box-use D5
@@ -1686,7 +1741,7 @@ def upload_vars(host, uploads, values):
     for name, path in uploads.items():
         base = os.path.basename(path)
         t.put(path, f"desktape/in/{base}")
-        values[name] = profile + ("/desktape/in/" if t.mac else "\\desktape\\in\\") + base
+        values[name] = profile + ("/desktape/in/" if t.posix else "\\desktape\\in\\") + base
         logger.info("uploaded %s to %s as ${%s}", path, values[name], name)
     return values
 
@@ -1884,6 +1939,108 @@ def mark_passwords(text, elements):
 
 def mac_tree(text):
     return "\n".join(mac_line(l) for l in text.splitlines())
+
+
+# linux-target D3: the driver's AT-SPI tree in the Windows vocabulary. Measured 2026-12-05 (Cua Driver 0.55.0, GNOME on
+# X11, Chrome and GNOME Terminal): `- [15] push button "Reload" (description "Reload this page") [actions=[press,
+# showContextMenu]]`, `- [14] scroll bar "" value="0.0" [actions=[]] (unlabelled scroll bar; …)`, `- label = "x"`.
+LINUX_ROLES = {"push button": "Button", "toggle button": "Button", "check box": "CheckBox",
+               "radio button": "RadioButton", "entry": "Edit", "text": "Edit", "password text": "Edit",
+               "spin button": "Spinner", "combo box": "ComboBox", "label": "Text", "static": "Text",
+               "paragraph": "Text", "heading": "Text", "caption": "Text", "frame": "Window", "dialog": "Window",
+               "alert": "Window", "file chooser": "Window", "window": "Window", "menu bar": "MenuBar",
+               "menu": "MenuItem", "menu item": "MenuItem", "check menu item": "MenuItem",
+               "radio menu item": "MenuItem", "page tab list": "Tab", "page tab": "TabItem", "list": "List",
+               "list box": "List", "list item": "ListItem", "table": "Table", "tree table": "Tree", "tree": "Tree",
+               "tree item": "TreeItem", "table row": "DataItem", "table cell": "DataItem", "link": "Hyperlink",
+               "document web": "Document", "document frame": "Document", "document text": "Document",
+               "terminal": "Document", "scroll bar": "ScrollBar", "scroll pane": "Pane", "tool bar": "ToolBar",
+               "status bar": "StatusBar", "progress bar": "ProgressBar", "slider": "Slider", "image": "Image",
+               "icon": "Image", "panel": "Group", "section": "Group", "filler": "Group", "form": "Group",
+               "landmark": "Group", "separator": "Separator", "tool tip": "ToolTip", "notification": "Window"}
+LINUX_NON_ACTIONS = {"showContextMenu", "clickAncestor"}
+LINUX_CONTAINERS = {"Group", "Window", "Document", "Pane", "ToolBar"}   # `doDefault` alone is no target there
+LINUX_LINE = re.compile(r'^(\s*- )(\[\d+\] )?([a-z][a-z ]*?)(?= "| =| \(| \[|$)(.*)$')
+
+
+def linux_role(role):
+    r = (role or "").strip()
+    return LINUX_ROLES.get(r) or "".join(w[:1].upper() + w[1:] for w in r.split()) or r
+
+
+def linux_actions(role, acts):
+    acts = [x for x in acts if x and x not in LINUX_NON_ACTIONS]
+    return [] if role in LINUX_CONTAINERS and set(acts) <= {"doDefault"} else acts
+
+
+def linux_line(line):
+    """One Linux tree line in the Windows shape `- [i] Role "label" [value="…" enabled=false actions=[…]]`: the role
+    mapped, U+FFFC taken out of the label, the description as the label when there is none, `= "v"` and `value="v"`
+    into the brackets, the driver's trailing hint dropped, context-menu actions not counted."""
+    m = LINUX_LINE.match(line)
+    if not m:
+        return line
+    head, idx, role, rest = m.groups()
+    role = linux_role(role)
+    label = value = desc = None
+    bracket = ""
+    rest = rest.strip()
+    while rest:
+        if (q := re.match(r'"((?:[^"\\]|\\.)*)"\s*', rest)) and label is None:
+            label = q.group(1)
+        elif q := re.match(r'=\s*"((?:[^"\\]|\\.)*)"\s*', rest):
+            value = q.group(1)
+        elif q := re.match(r'value="((?:[^"\\]|\\.)*)"\s*', rest):
+            value = q.group(1)
+        elif q := re.match(r'\(description "((?:[^"\\]|\\.)*)"\)\s*', rest):
+            desc = q.group(1)
+        elif q := re.match(r'\[([a-z_]+=(?:[^\[\]]|\[[^\]]*\])*)\]\s*', rest):
+            bracket = q.group(1)
+        elif q := re.match(r'\((?:[^()]|\([^()]*\))*\)\s*', rest):
+            pass                                  # the driver's hint: "(closed menu, 5 items; …)"
+        else:
+            break
+        rest = rest[q.end():]
+    label = (label or "").replace("\ufffc", "").strip()
+    if not label:
+        label = (desc or "").replace("\ufffc", "").strip() or (value if role in ("Text", "Window") and value else "")
+        if role == "Window" and label == value:
+            value = None                          # `frame = "title"`: the title, not a value
+    a = ACTIONS.search(bracket)
+    if a:
+        acts = linux_actions(role, a.group(1).split(","))
+        bracket = (bracket[:a.start()] + (f"actions=[{','.join(acts)}]" if acts else "") + bracket[a.end():]).strip()
+    inner = " ".join(x for x in ((f'value="{value}"' if value not in (None, "") else ""), bracket) if x)
+    return f'{head}{idx or ""}{role}' + (f' "{label}"' if label else "") + (f" [{inner}]" if inner else "")
+
+
+LINUX_OTHER_WINDOW = ("Cua Driver 0.55.0 on Linux read another window of the same program (measured with two Chrome "
+                      "windows, whose tree titles end in the profile name); close the program's other windows")
+
+
+def linux_other_window(tree_text, title):
+    """linux-target: the top Window's label when it is plainly another window than `title`, else None."""
+    top = next((n for n in map(parse, (tree_text or "").splitlines()) if n and n[1] == "Window"), None)
+    if not top or not top[2] or not title:
+        return None
+    a, b = top[2].strip(), title.strip()
+    return None if a.startswith(b) or b.startswith(a) else top[2]
+
+
+def linux_tree(text):
+    return "\n".join(linux_line(l) for l in text.splitlines())
+
+
+def linux_element(e):
+    """A structured element in the same vocabulary as its line (linux-target D3)."""
+    e["role"] = linux_role(e.get("role") or "")
+    e["label"] = (e.get("label") or "").replace("\ufffc", "").strip() or \
+        (e.get("description") or "").replace("\ufffc", "").strip() or e.get("label", "")
+    if e.get("label") == "" and e["role"] == "Text" and e.get("value"):
+        e["label"] = e["value"]
+    if isinstance(e.get("actions"), list):
+        e["actions"] = linux_actions(e["role"], e["actions"])
+    return e
 
 
 def mac_element(e):
@@ -2856,7 +3013,7 @@ def process_cmdline(host, pid):
     """A process's command line on the target, or None where it cannot be read (Windows over SSH: CIM is denied
     to a standard user, measured 2026-10-25)."""
     t = Target(host)
-    if not t.mac:
+    if not t.posix:
         return None
     return t.sh(f"ps -o command= -p {int(pid)}").stdout.strip()
 
@@ -4526,7 +4683,7 @@ def find_ffmpeg_win(exists=os.path.exists, which=shutil.which, glob_=glob.glob):
 def need_ffmpeg(t, what):
     """A video run or `record` does not start on a target without ffmpeg: the install command instead."""
     if not t.ffmpeg():
-        how = INSTALL["ffmpeg"]["darwin" if t.mac else "win32"]
+        how = INSTALL["ffmpeg"]["darwin" if t.mac else "linux" if t.linux else "win32"]
         raise RuntimeError(f"{what}: ffmpeg is missing on {t.host}; install it there with `{how}` "
                            "(`desktape doctor` checks it)")
 
@@ -4545,7 +4702,8 @@ def caption_spans(captions, total):
 
 
 FFMPEG_MAC = "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg"   # keg-only; the plain formula has no drawtext (measured)
-FONT = {"windows": "C\\:/Windows/Fonts/segoeui.ttf", "macos": "/System/Library/Fonts/SFNS.ttf"}
+FONT = {"windows": "C\\:/Windows/Fonts/segoeui.ttf", "macos": "/System/Library/Fonts/SFNS.ttf",
+        "linux": "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"}
 
 
 def video_filters(captions, spans, total, font=FONT["windows"]):
@@ -4572,8 +4730,8 @@ def burn_captions_remote(host, rec_rel, captions, spans, total, local_dir, name)
     open(flt, "w", encoding="utf-8").write(video_filters(captions, spans, total, FONT[t.os]))
     open(os.path.join(local_dir, f"{name}.srt"), "w", encoding="utf-8").write(srt(captions, total))
     t.put(flt, f"{rec_rel}/captions.ffscript")
-    if t.mac:                                 # macos-target D7: Homebrew's ffmpeg-full on the Mac
-        r = t.sh(f'cd "$HOME/{rec_rel}" && {FFMPEG_MAC} -y -loglevel error -i recording.mp4 '
+    if t.posix:                               # macos-target D7: Homebrew's ffmpeg-full on the Mac; Linux: its own
+        r = t.sh(f'cd "$HOME/{rec_rel}" && {FFMPEG_MAC if t.mac else t.ffmpeg()} -y -loglevel error -i recording.mp4 '
                  f'-/filter:v captions.ffscript -c:v libx264 -crf 20 -preset veryfast captioned.mp4')
         if r.returncode:
             raise RuntimeError(f"ffmpeg on the Mac failed ({r.stderr.strip()[-200:] or r.returncode}); "
@@ -4773,7 +4931,7 @@ def run_tape(a, tape, amap, plan, deny, tape_boxes, redacting, lk=None):
             raise
         profile = tt.home()
         rec_rel = f"desktape/rec/{stamp}"
-        rec_dir = profile + "/" + rec_rel if tt.mac else profile + "\\" + rec_rel.replace("/", "\\")
+        rec_dir = profile + "/" + rec_rel if tt.posix else profile + "\\" + rec_rel.replace("/", "\\")
     t0 = time.time(); failed = None; done = 0; repair = None; frame_set = False; repairs = []
     seg = None; deaths = []; on_dead = tape.get("on_dead", "fail")
     if on_dead not in ("fail", "alert"):
@@ -4994,6 +5152,9 @@ def look(a):
     print(f"# {title}: {len(lines)} {what}{extra}")
     if r.blocked_by:
         print(f"# not in front: {r.blocked_by}")
+    other = linux_other_window(r.tree, title) if getattr(cua, "linux", False) else None
+    if other:
+        print(f"# the tree is of the program's window {other!r}, not {title!r}: {LINUX_OTHER_WINDOW}")
     if reread:
         print("# a browser window: read twice, as its page tree comes after the first read" if has_page(r.tree) else
               "# a browser window with no page tree on two reads: " + BROWSER_HIDDEN_HINT)
@@ -5355,7 +5516,7 @@ class Segments:
 
     def __init__(self, cua, t, rec_dir, start_args=None, length=None, every=None, clock=time.time, on_dead=None):
         self.cua, self.t, self.rec_dir, self.clock = cua, t, rec_dir, clock
-        self.sep = "/" if t.mac else "\\"
+        self.sep = "/" if getattr(t, "posix", t.mac) else "\\"
         self.args = dict(start_args or {})
         self.length = float(length or os.environ.get("DESKTAPE_SEGMENT_SECONDS") or SEGMENT_SECONDS)
         self.every, self.on_dead = every, on_dead
@@ -5479,7 +5640,7 @@ class Segments:
             return set()
         test = "-v error -i seg-{n}/recording.mp4 -map 0:v:0 -c copy -frames:v 1 -f null -"
         nums = [f"{p['n']:03d}" for p in parts]
-        if self.t.mac:
+        if getattr(self.t, "posix", self.t.mac):
             r = self.t.sh(f'cd "{self.rec_dir}" && for n in {" ".join(nums)}; do '
                           f'if {ff} {test.format(n="$n")} >/dev/null 2>&1; then echo "probe $n ok"; '
                           f'else echo "probe $n bad"; fi; done')
@@ -5516,9 +5677,10 @@ class Segments:
                 + (", unreadable" if p.get("unreadable") else "") for p in self.parts))
         out = self.rec_dir + self.sep + "recording.mp4"
         # the list names the parts relative to itself: a profile path may hold a character cmd's echo would mangle
-        if self.t.mac:
+        if getattr(self.t, "posix", self.t.mac):
             lst = "".join(f"file 'seg-{p['n']:03d}/recording.mp4'\\n" for p in have)
-            r = self.t.sh(f'cd "{self.rec_dir}" && printf "{lst}" > parts.txt && {FFMPEG_MAC} -y -loglevel error '
+            ff = FFMPEG_MAC if self.t.mac else self.t.ffmpeg()
+            r = self.t.sh(f'cd "{self.rec_dir}" && printf "{lst}" > parts.txt && {ff} -y -loglevel error '
                           f'-f concat -i parts.txt -c copy recording.mp4')
         else:
             lst = " & ".join(f"echo file 'seg-{p['n']:03d}/recording.mp4'" for p in have)
@@ -5562,7 +5724,7 @@ WIN_MEMORY_PS = ("$o = Get-CimInstance Win32_OperatingSystem; $d = (Get-Process 
 def win_memory(t):
     """record-fail-loud: a Windows target's free and total commit memory and the driver daemons' commit, in MB, or
     None. Measured 2026-11-24: commit ran out on a 12 GB VM with a 2 GB page file, and the driver crashed mid-take."""
-    if t.mac or t.local:
+    if t.posix or t.local:
         return None
     try:
         r = t.sh("powershell -NoProfile -EncodedCommand " + base64.b64encode(WIN_MEMORY_PS.encode("utf-16-le")).decode())
@@ -5598,7 +5760,7 @@ def cmd_record(a):
     why, deaths, local, error = "error", [], None, None
     try:
         rec_rel = f"desktape/rec/{stamp}"
-        rec_dir = t.home() + ("/" + rec_rel if t.mac else "\\" + rec_rel.replace("/", "\\"))
+        rec_dir = t.home() + ("/" + rec_rel if t.posix else "\\" + rec_rel.replace("/", "\\"))
         cua = Cua(a.host, os.path.join(run_dir, "audit.jsonl"))
         t0 = time.time()
         seg = Segments(cua, t, rec_dir, {"include_accessibility_tree": False})
@@ -5655,7 +5817,7 @@ def cmd_record(a):
         if files:
             summary["segment_files"] = files
         if all_here:
-            if t.mac:
+            if t.posix:
                 t.sh(f'rm -rf "$HOME/{rec_rel}"')      # the whole screen: no copy stays on the target
             else:
                 t.sh(f'rmdir /s /q "%USERPROFILE%\\{rec_rel.replace(chr(47), chr(92))}"')
@@ -6432,7 +6594,8 @@ INSTALL = {
     "daemon": {"darwin": "open -n -g -a CuaDriver --args serve"},
     "grants": {"darwin": "~/.local/bin/cua-driver permissions grant, by a person at the Mac (docs/macos-setup.md step 3)"},
     "swiftc": {"darwin": "xcode-select --install"},
-    "ffmpeg": {"win32": "winget install --id Gyan.FFmpeg -e", "darwin": "brew install ffmpeg-full"},
+    "ffmpeg": {"win32": "winget install --id Gyan.FFmpeg -e", "darwin": "brew install ffmpeg-full",
+               "linux": "sudo apt install ffmpeg"},
 }
 MAC_APP = "/Applications/CuaDriver.app"
 
@@ -8873,6 +9036,58 @@ def selftest_chrome_profile():
     assert chrome_new_window([b(1, 9, 9)], [b(1, 9, 9)]) is None
 
 
+def selftest_linux_target():
+    """linux-target: AT-SPI lines in the Windows vocabulary (measured shapes), and a shared machine lock."""
+    lines = {
+        '- [13] push button "Back" (description "Press to go back, context menu to see history") '
+        '[enabled=false actions=[doDefault,showContextMenu]]': '- [13] Button "Back" [enabled=false actions=[doDefault]]',
+        '      - [14] scroll bar "" value="0.0" [actions=[]] (unlabelled scroll bar; 1st of 1 scroll bar in this window)':
+            '      - [14] ScrollBar [value="0.0"]',
+        '  - [6] menu "File" [actions=[click]] (closed menu, 5 items; click it to open)': '  - [6] MenuItem "File" [actions=[click]]',
+        '- frame = "Claude Code"': '- Window "Claude Code"',
+        '  - [1] panel "\ufffc\ufffc" [actions=[doDefault,showContextMenu]]': '  - [1] Group',
+        '  - [17] image map "Search icon" [actions=[press,showContextMenu]]': '  - [17] ImageMap "Search icon" [actions=[press]]',
+        '  - [18] entry "Address and search bar" [actions=[activate,showContextMenu]]':
+            '  - [18] Edit "Address and search bar" [actions=[activate]]',
+        '  - [5] push button "" (description "Reload this page") [actions=[press,showContextMenu]]':
+            '  - [5] Button "Reload this page" [actions=[press]]',
+    }
+    for raw, want in lines.items():
+        assert linux_line(raw) == want, (raw, linux_line(raw))
+    assert linux_line('- [3] Button "Add" [actions=[invoke]]') == '- [3] Button "Add" [actions=[invoke]]'   # already Windows
+    assert linux_other_window('- [0] Window "New Tab - Google Chrome - Me"', "Sign in | X - Google Chrome") == \
+        "New Tab - Google Chrome - Me"
+    assert linux_other_window('- [0] Window "New Tab - Google Chrome - Me"', "New Tab - Google Chrome") is None
+    assert compact(linux_tree('- [15] push button "Reload" (description "Reload this page") '
+                              '[actions=[press,showContextMenu]]')) == ['Button "Reload" (press)']
+    e = linux_element({"role": "push button", "label": "\ufffc", "description": "Reload this page",
+                       "actions": ["press", "showContextMenu"], "element_index": 15})
+    assert (e["role"], e["label"], e["actions"]) == ("Button", "Reload this page", ["press"]), e
+    assert select([e], "", label="Reload this page", role="Button") == [e]
+    # D4: two targets with one `machine:` share one lock file and one booking list
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "targets.yaml")
+        open(p, "w").write("targets:\n  vm: {host: vm.lan, machine: box}\n  vmhost: {host: vmhost.lan, os: linux, "
+                           "machine: box, display: ':1'}\n  other: {host: o.lan}\n")
+        try:
+            load_targets(p)
+            assert BoxLock("vm.lan", d).path == BoxLock("vmhost.lan", d).path != BoxLock("o.lan", d).path
+            assert TARGET_SESSION["vmhost.lan"] == {"DISPLAY": ":1"}
+            a = BoxLock("vm.lan", d)
+            a.label = "proj-a"
+            assert a.book(time.time(), 600)[0]
+            b = BoxLock("vmhost.lan", d)
+            assert [x["label"] for x in b.read_bookings()] == ["proj-a"], "the other target sees the booking"
+            open(p, "w").write("targets:\n  w: {host: w.lan, os: windows, display: ':1'}\n")
+            try:
+                load_targets(p); raise AssertionError("display: on a Windows target is refused")
+            except ValueError as e2:
+                assert "only apply to a Linux target" in str(e2)
+        finally:
+            TARGET_MACHINE.clear(); TARGET_SESSION.clear()
+    print("selftest linux-target: ok")
+
+
 def selftest_win_home():
     """record-segments: a profile folder with "á" is read as UTF-8 (base64), and a cmd line names it by %USERPROFILE%."""
     home = "C:\\Users\\Kiss \u00c1d\u00e1m"
@@ -9639,11 +9854,11 @@ def selftest_macos():
         p = os.path.join(d, "t.yaml")
         open(p, "w").write("targets:\n  m: {host: m.lan, os: macos}\n  w: {host: w.lan}\n")
         assert choose_target(None, "m", {}, load_targets(p)) == ("m.lan", "m") and TARGET_OS["m.lan"] == "macos"
-        open(p, "w").write("targets:\n  m: {host: m.lan, os: linux}\n")
+        open(p, "w").write("targets:\n  m: {host: m.lan, os: freebsd}\n")     # linux-target: linux is known now
         try:
             load_targets(p); raise AssertionError("expected ValueError")
         except ValueError as e:
-            assert "os 'linux'" in str(e), e
+            assert "os 'freebsd'" in str(e), e
     HOMES["me@mac"] = "/Users/me"
     assert mac_path(Target("me@mac"), "~/out/a.xlsx") == "/Users/me/out/a.xlsx"
     assert mac_path(Target("me@mac"), "$HOME/a") == "/Users/me/a"
@@ -11040,6 +11255,7 @@ def selftest():
     selftest_run_level()
     selftest_browser_page()
     selftest_win_home()
+    selftest_linux_target()
     selftest_chrome_profile()
     selftest_panel_audit()
     for cmd in ("run", "look", "act", "lock", "unlock", "targets", "doctor", "status", "tidy", "record", "pair", "unpair",

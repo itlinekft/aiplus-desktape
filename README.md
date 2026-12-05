@@ -101,7 +101,8 @@ A desktape saját piactere is működik, ha az ITLine-é nem elérhető: `https:
 A lépéseket kézzel is végig lehet csinálni: [Windows](docs/windows-setup.md),
 [macOS](docs/macos-setup.md) (angolul).
 
-Windowsra és macOS-re szól, Linux célgépként még nem támogatott. A telepítő scriptet 2026-11-18-án egy Windows 11-es
+Windowsra és macOS-re szól. Linux célgépen (GNOME, X11) 2026-12-05-én mértük az első lépéseket (`look`, billentyű,
+felvétel); a beállítása a [setup-target.md](docs/setup-target.md) Linux része. A telepítő scriptet 2026-11-18-án egy Windows 11-es
 tesztgépen (virtuális gép) mértük, az útmutatót 2026-11-07-én egy Windows 10-es gépen; macOS-en még egyiket sem ([amit mértünk](docs/MEASURED.md)).
 
 **Több gép:** egy Team vagy Enterprise Claude-szervezet adminja a szervezet beállításaiban minden tag gépére
