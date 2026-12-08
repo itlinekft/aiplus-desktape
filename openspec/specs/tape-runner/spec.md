@@ -64,13 +64,19 @@ OCR lines with coordinates only when asked; the full tree SHALL never be the def
 
 ### Requirement: One step at a time, appended when it passes
 
-The `act` command SHALL run one tape step and, when given a tape, SHALL append the step to it only if the step
-passed.
+The `act` command SHALL run the tape steps it is given in order, on one connection, and SHALL stop at the first step
+that fails, naming the steps it did not run. Given a tape, it SHALL append the steps that passed, in order, and none
+after a failed one.
 
 #### Scenario: a failing ad hoc step
 
 - **WHEN** an `act` step fails
 - **THEN** the tape file is unchanged
+
+#### Scenario: three steps, the second fails
+
+- **WHEN** `act --append tape.yaml` is given three steps and the second one's element is not found
+- **THEN** the first step is appended, the second and third are not, and the output names the third as not run
 
 ### Requirement: App maps hold named selectors
 
@@ -672,9 +678,9 @@ files on the controller, needing no server.
 
 ### Requirement: A booking keeps other projects out
 
-While another project's booking is active and has been used by its project within the last 10 minutes, `run`,
-`look`, `act` and `tidy` SHALL treat the target as held: wait, then stop with exit code 3 naming the booking's
-project, its end and its note. A booking unused for 10 minutes, counted from its start at the earliest, SHALL yield
+While another project's booking is active and has been used by its project within the last 5 minutes, `run`,
+`look`, `act`, `tidy` and `wait` SHALL treat the target as held: wait, then stop with exit code 3 naming the booking's
+project, its end and its note. A booking unused for 5 minutes, counted from its start at the earliest, SHALL yield
 to another project's command, which logs a warning and a `yield` line in the activity log. A command whose process is running
 SHALL keep the target even when a booking starts. Within its own active booking, a project SHALL get the target
 over another project's lease. A command started at most 15 minutes before another project's booking SHALL log a
@@ -697,7 +703,7 @@ warning naming it.
 
 #### Scenario: an idle booking yields
 
-- **WHEN** P's booking is active and P has not taken or released the target for 10 minutes, and Q calls `look`
+- **WHEN** P's booking is active and P has not taken or released the target for 5 minutes, and Q calls `look`
 - **THEN** Q's look runs, a warning names P's booking, and the activity log has a `yield` line; P's next command
   gets the target over Q's lease
 
@@ -1140,3 +1146,250 @@ target; `& | < > ^`, quotes and whitespace SHALL stay refused there.
 #### Scenario: an ampersand on macOS
 - **WHEN** the address on a macOS target is `https://a.example/?x=1&y=2`
 - **THEN** it is passed single-quoted to `open` and accepted
+
+### Requirement: Look folds repeated lines
+
+`look` SHALL print a line that occurs several times in its output once, at the place of the first, with the number of
+times it occurs, so the agent reading it does not pay for the same line again. `--new` SHALL keep comparing the
+unfolded lines.
+
+#### Scenario: a sidebar with many identical icons
+
+- **WHEN** a window lists the line `Image "Done" (invoke)` twelve times
+- **THEN** `look` prints `Image "Done" (invoke) ×12` once, where the first one was
+
+#### Scenario: one of the repeated lines appears later
+
+- **WHEN** `look --new` runs after a look in which a line occurred twice, and now it occurs three times
+- **THEN** the line is not reported as new
+
+### Requirement: An act can show what it changed
+
+With `--new`, `act` SHALL print, after its last step, the window's lines that changed since the last `look` of that
+window, and SHALL leave that state for the next `look --new`.
+
+#### Scenario: a click opens a panel
+
+- **WHEN** `act --new 'click: Settings'` opens a settings panel in the window
+- **THEN** the output ends with the panel's new lines, and a `look --new` right after prints nothing new
+
+### Requirement: look reads a browser page again
+`look` SHALL read a Chrome or Edge window a second time, once and after a short pause, when its tree has no page
+`Document`, because the browser builds the page's tree only after a client has asked for it.
+
+#### Scenario: A freshly started Chrome
+- **WHEN** the first read of a Chrome window lists only the browser's own controls
+- **THEN** `look` reads it again and prints the page's elements, with a line saying it read twice
+
+#### Scenario: Another program
+- **WHEN** the window is not a Chromium browser's, or its tree has a `Document`
+- **THEN** `look` reads it once, as today
+
+### Requirement: doctor names an empty browser page tree
+`doctor` SHALL report a Chrome or Edge window whose page has no accessibility tree after a second read, and name
+the fix.
+
+#### Scenario: Chrome with no page tree
+- **WHEN** a Chrome window is open and its tree has no `Document` on two reads
+- **THEN** `doctor` prints the warning, that Chrome builds no page for a window it counts as hidden (the display
+  off), and how to start the browser so that it does
+
+### Requirement: A long recording survives a dead recorder
+desktape SHALL record a long run in segments, restart the recorder when its file stops growing, and report in the
+run's summary the recorded seconds, the run's length and each gap.
+
+#### Scenario: The recorder dies at minute 5 of a 37-minute run
+- **WHEN** the recording file stops growing during a run
+- **THEN** desktape starts a new segment, the joined video covers the rest of the run, and the summary names the gap
+
+#### Scenario: A short run
+- **WHEN** a run is shorter than one segment
+- **THEN** it is recorded in one file as today
+
+### Requirement: The daemon starts on a standard Windows account
+desktape SHALL start its Windows daemon with the same elevation as the SSH session: elevated for an administrator's
+elevated token, unelevated otherwise, so that it starts on a standard account and the pipe client is never refused
+for an elevation mismatch.
+
+#### Scenario: A standard account
+- **WHEN** the SSH session's token is not elevated
+- **THEN** the daemon task is created without `/rl highest` and the run starts
+
+#### Scenario: An administrator
+- **WHEN** the SSH session's token is elevated
+- **THEN** the daemon task is created with `/rl highest`, as today
+
+### Requirement: Each Windows account gets its own pipe when the shared one is taken
+desktape SHALL connect over a pipe of the SSH account's own (`\\.\pipe\cua-driver-<8 hex of the account name>`)
+when the driver's pipe answers "Access denied" (os error 5) because another account's daemon holds it, and, when
+nothing listens there, start that account's daemon on it in the account's desktop session. A target whose
+shared pipe answers keeps using it.
+
+#### Scenario: Two accounts on one PC
+- **WHEN** an administrator's daemon holds `\\.\pipe\cua-driver` (its session disconnected) and a standard account
+  signed in at the console runs `look`
+- **THEN** desktape starts the standard account's daemon on its own pipe and `look` lists that account's desktop
+
+#### Scenario: One account
+- **WHEN** the shared pipe answers, or says no daemon listens
+- **THEN** desktape uses and starts the shared pipe, as before
+
+### Requirement: A typed text is verified whole
+After a `type` step whose field can be read, desktape SHALL compare the whole typed text with the field's value, retry
+once in chunks on a mismatch, and fail the step if it still differs, printing both values with secrets masked.
+
+#### Scenario: A dropped character after the 40th
+- **WHEN** the field reads `https://host.example/api/tudio/mcp/` after typing `https://host.example/api/studio/mcp/`
+- **THEN** desktape retypes in chunks, and fails the step if the field still differs
+
+#### Scenario: An unreadable field
+- **WHEN** the field's value cannot be read
+- **THEN** the step behaves as today (a warning when the window changed)
+
+### Requirement: A command waits on the controller for the screen
+
+`desktape.py wait` SHALL poll the target's window every `--every` seconds (default 10, at least 2), each poll on a
+new driver connection, until an element matching `--for` appears, no element matches `--gone`, or, with `--window`
+alone, a window with that title exists. It SHALL stop at `--timeout` (default 30 minutes, at most 4 hours). The
+selectors SHALL be those of `expect` and `absent`, with map entries. A missing window or a failed connection SHALL
+count as not yet. The command SHALL call no model, write one run folder and one activity line, exit 0 when the
+condition held, and exit 1 at the timeout printing the nearest labels of its last read.
+
+#### Scenario: an approval card appears
+
+- **WHEN** a session runs `wait --for '{label: "Needs your approval", prefix: true}' --timeout 70m` and the card
+  appears after 40 minutes
+- **THEN** the command prints what it found and the time it took, and exits 0 within one poll interval of the card
+  appearing
+
+#### Scenario: nothing happens
+
+- **WHEN** a `wait --gone '@chat.stop' --timeout 2m` runs and the Stop button stays
+- **THEN** after 2 minutes the command exits 1 naming the condition and the nearest labels it last read
+
+#### Scenario: the window is not open yet
+
+- **WHEN** a `wait --window "Setup"` runs before the Setup window opens
+- **THEN** the polls before it opens count as not yet, and the command exits 0 at the first poll that sees it
+
+### Requirement: A booking nobody uses is removed
+
+A booking that is active, has not been used by its project, and started at least 10 minutes ago SHALL be removed by
+the next locked command of any project, with a warning and a `noshow` line in the activity log naming its id,
+project and note.
+
+#### Scenario: a booking left unused
+
+- **WHEN** P booked 14:00–16:00, no session of P has run a command since, and Q runs `look` at 14:11
+- **THEN** P's booking is gone, Q's look runs, and the activity log has a `noshow` line for it
+
+#### Scenario: a used booking stays
+
+- **WHEN** P booked 14:00–16:00 and ran a `look` at 14:02
+- **THEN** P's booking is not removed as a no-show; the 5-minute idle rule applies to it
+
+### Requirement: A refused command can wait in line
+
+With `--wait-queue`, or `DESKTAPE_QUEUE=1`, a `look`, `act`, `run`, `tidy` or `wait` that finds the target held
+SHALL join a first-come line of the target's waiters and SHALL take the target only when it is free for it and no
+live waiter joined before it. It SHALL keep trying for up to `--queue-max` (default 60 minutes) and then exit 3 as
+without the line. A waiter whose process is gone SHALL be dropped from the line. A session of a project whose booking
+is active SHALL not wait behind the line. The waiting project SHALL still be named to the booking's holder.
+
+#### Scenario: two projects wait
+
+- **WHEN** P holds the target, Q's `look --wait-queue` joins the line, then R's `act --wait-queue` joins it
+- **THEN** when P's lease ends Q's look runs first, and R's act runs after Q's lease ends
+
+#### Scenario: a waiter that died
+
+- **WHEN** Q's queued command was killed and R waits behind it
+- **THEN** R takes the target as soon as it is free, and Q's entry is gone from the line
+
+### Requirement: A lost take is reported, never silent
+`desktape.py record` SHALL end every take with a `summary.json` in its run folder that says `"ok": true` or
+`"ok": false` with the reason, and SHALL exit non-zero when the take has no video or a gap. A segment whose file is
+smaller than a minimum size SHALL count as having no video. When its driver connection closes, `record` SHALL end the
+running segment at once, open a new connection (starting the driver daemon when none runs) and record on in a new
+segment, naming the gap. A driver call that fails because the connection closed SHALL be written to `audit.jsonl`.
+On a Windows target, `record` SHALL log the free commit memory and the driver daemon's commit at the start, and warn
+when the free commit is low.
+
+#### Scenario: The driver daemon crashes two seconds into a take
+- **WHEN** the driver daemon exits while `record` runs, and its recording file stays at 48 bytes
+- **THEN** `record` sees the closed connection within a second, starts a new segment on a new connection, and the
+  summary names the lost segment and the gap; the exit code is 1
+
+#### Scenario: Nothing usable was recorded
+- **WHEN** no segment has a file above the minimum size, or the new connection cannot be opened
+- **THEN** `summary.json` says `"ok": false` with the reason, one `record FAILED:` line is printed, and the exit code
+  is 1
+
+#### Scenario: A good take
+- **WHEN** the recording grows until the stop file appears
+- **THEN** `summary.json` says `"ok": true` and the exit code is 0, as before
+
+### Requirement: An unreadable segment never costs the good ones
+When it joins the segments, desktape SHALL leave out a segment whose file the target's ffmpeg cannot open, as it leaves
+out one under the minimum size, and SHALL name it in the summary and in `gaps`. When the join or the download of the
+joined video fails, `record` SHALL download each segment's own file into the run folder, and SHALL delete the
+target's copy only when every one of them came; otherwise it SHALL keep the target's folder and name it in the
+summary. A segment ffmpeg cannot read SHALL be downloaded too, unless the tape redacts.
+
+#### Scenario: A lost connection leaves a large file with no moov atom
+- **WHEN** segment 1 ends by a lost driver connection with a 20 MB file that has no moov atom, and segments 2–6 are good
+- **THEN** the joined video holds segments 2–6, the summary marks segment 1 `unreadable` and lists it in `gaps`, its
+  file is in the run folder as `seg-001.unreadable.mp4`, and the exit code is 1
+
+#### Scenario: The join fails
+- **WHEN** the concat of the readable segments fails, or the joined video cannot be downloaded
+- **THEN** every segment with video is downloaded into the run folder, `segment_files` lists them, and the target's
+  folder is removed only after that; when a download fails, `kept_on_target` names the folder, which stays
+
+### Requirement: A Linux target uses the same driver and allowlist
+
+A target profile SHALL accept `os: linux`, and a host whose `uname -s` answers `Linux` SHALL be a Linux target.
+On it desktape SHALL connect to `~/.local/bin/cua-driver mcp` over SSH, with the logged-in desktop session's
+`DISPLAY`, `XAUTHORITY` and `DBUS_SESSION_BUS_ADDRESS` (read from that session's process unless the profile
+names them) and with telemetry, the update check and the script runner switched off. It SHALL start a missing
+daemon with `cua-driver serve` in that environment, and SHALL call only the tools on `ALLOWED`.
+
+#### Scenario: an X11 desktop over SSH
+
+- **WHEN** `desktape.py --target box-linux look --window "New Tab - Google Chrome"` runs and the profile says
+  `os: linux`
+- **THEN** desktape connects to the driver in the logged-in session and prints the window's elements
+
+#### Scenario: no screen reader
+
+- **WHEN** desktape starts or connects to the driver on a Linux target
+- **THEN** the driver's environment holds `CUA_DRIVER_RS_A11Y_ADVERTISE_MODE=is_enabled_only`, so the session's
+  screen reader is never switched on
+
+#### Scenario: no daemon after a reboot
+
+- **WHEN** no `cua-driver serve` runs on the Linux target
+- **THEN** desktape starts it in the desktop session's environment, logs a warning, and connects once more
+
+### Requirement: A Linux tree reads like a Windows tree
+
+On Linux, desktape SHALL map AT-SPI role names to the Windows vocabulary, SHALL take an element's description
+as its label when it has no label, SHALL remove U+FFFC from labels, SHALL read `= "…"` and `value="…"` as the
+element's value, SHALL drop the driver's trailing hint, and SHALL NOT count `showContextMenu` or `clickAncestor`
+as actions.
+
+#### Scenario: a Chrome button
+
+- **WHEN** the driver reports `- [15] push button "Reload" (description "Reload this page") [actions=[press,showContextMenu]]`
+- **THEN** `look` prints `Button "Reload" (press)`, and `click: {label: Reload, role: Button}` clicks it
+
+### Requirement: Targets that are one machine share one lock
+
+A target profile SHALL accept `machine: <name>`. Targets with the same `machine:` SHALL share one lock, one
+lease, one booking list and one queue, so a booking or a running command through one keeps the other out.
+
+#### Scenario: a VM and its host
+
+- **WHEN** a project books `box-vm` (with `machine: box`) and another project runs `look` on `box-host` (with
+  `machine: box`) inside that booking
+- **THEN** the `look` is refused as for a booked target, naming the booking

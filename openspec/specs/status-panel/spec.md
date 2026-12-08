@@ -172,3 +172,72 @@ by one.
 
 - **WHEN** three targets are watched at 1 frame per second for a minute
 - **THEN** the audit gains about one line per target for that minute, not 180
+
+### Requirement: The panel finds a target that moved
+
+When a target with a pinned host key does not answer, the panel SHALL look for it by that key at most every
+10 minutes, SHALL use the address it finds and log the move. A target counts as reachable only when its SSH server
+sends its greeting.
+
+#### Scenario: an address changed while the panel ran
+
+- **WHEN** a watched target restarts on another address of the local network
+- **THEN** the panel shows its screen again within about 10 minutes, without anyone editing a file
+
+#### Scenario: a port that accepts and stays silent
+
+- **WHEN** a host's port forward accepts the connection and the machine behind it sends nothing
+- **THEN** the panel shows the target as not reachable, naming the missing SSH greeting
+
+### Requirement: The live screens send only what changed
+
+A Windows target's live screen SHALL be the H.264 stream in the grid as well as in the zoomed view, whenever the
+target has ffmpeg, so that an unchanged screen costs almost no network. Where the panel takes driver frames, it SHALL
+take them less often while the screen does not change, at most 3 s apart, and at the asked rate again after a
+change or an input.
+
+#### Scenario: an idle Windows screen in the grid
+
+- **WHEN** the grid shows a Windows target at 1 frame a second and nothing changes on its screen
+- **THEN** the panel's connection to it carries a few kilobytes a second, not a whole image every second
+
+#### Scenario: the pointer in the zoomed view
+
+- **WHEN** control is on for a Windows target zoomed at 10 frames a second and the pointer moves
+- **THEN** the moved pointer shows in the panel's frame within about a third of a second
+
+#### Scenario: an idle Mac screen
+
+- **WHEN** the grid shows a macOS target whose screen does not change
+- **THEN** the driver frames come at most 3 s apart instead of every second, and at the asked rate again after the
+  screen changes
+
+### Requirement: The panel shows the address each target is reached on
+The panel's reach probe SHALL report the IP address and port it connected to for each target and the kind of network
+(local network, VPN, loopback or public); a target's tile in the live grid and its status card SHALL show the
+address with that kind, and the port only when it is not 22.
+
+#### Scenario: A target reached over a VPN
+- **WHEN** a target's SSH destination resolves to an address in `100.64.0.0/10`
+- **THEN** its tile header shows that address followed by "VPN"
+
+#### Scenario: A target behind a port forward on the local network
+- **WHEN** a target's SSH destination is a private address with port 2222
+- **THEN** its tile header shows `<address>:2222 · LAN`
+
+### Requirement: A click the driver refuses on a Mac reaches a system prompt
+
+When control is on for a macOS target and the driver refuses a click because the point is over an app that is not
+in front, the panel SHALL send the same click, at the same point, through desktape's own input helper on that Mac as
+a real mouse click, and SHALL record it in the input audit. Any other refusal SHALL be shown on the page as before. A
+click the driver accepts SHALL still go through the driver, and tapes and `act` SHALL NOT use this path.
+
+#### Scenario: a consent prompt over another app
+
+- **WHEN** control is on for a macOS target, a system consent prompt sits over Claude Desktop, and the person clicks the prompt's button on the frame
+- **THEN** the driver refuses the click as not in front, the panel sends the click through the input helper at that point, and no error is shown on the page
+
+#### Scenario: another driver error
+
+- **WHEN** the driver refuses a panel click on a macOS target for another reason
+- **THEN** the page shows the driver's error and the helper sends nothing
