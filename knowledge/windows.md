@@ -401,6 +401,30 @@ Measured on the Hungarian build 26300 VM while writing `windows/setup-target.ps1
   machine must be the same release; desktape picks both from the target's `driver:` (a long-running panel re-reads
   the targets file when it changes). Measured 2026-11-22.
 
+## A VM guest that restarts itself can hang before Windows loads
+
+- **What it looks like.** Windows Update restarted the guest at night (System log: event 1074 from
+  `MoUsoCoreWorker.exe`, then 6006), and Windows never came back. The screen stayed on the firmware's "starting
+  Windows Boot Manager" lines, one vCPU thread of the QEMU process ran at 100 % with the others idle, and the disk
+  image was not written for five and a half hours. From outside, the forwarded SSH port accepts a connection and sends
+  no banner.
+- **It repeats.** After a cold start Windows finished its update and restarted itself once more, and hung the same
+  way. A cold start (end the QEMU process, start it again) booted both times: SSH answered in about 30 s, the
+  update completed, and the auto-logon desktop session was back about 40 s later.
+- **Telling it apart on the host.** `top -H -p <qemu pid>` shows one `CPU n/KVM` thread at 100 %; the QEMU monitor's
+  `screendump <file>` shows the firmware screen; the disk image's modification time is old. A guest that is merely
+  busy writes its disk and uses several vCPUs.
+- **`system_reset` in the monitor is not the way out.** Here the QEMU process exited with status 0 a few seconds
+  after it, and a service with `Restart=on-failure` does not start it again. End the process (`quit` in the monitor;
+  nothing is being written at this stage) and start the VM the way the host normally starts it.
+- **After such a boot the driver daemon is gone.** The first `look` starts it in the desktop session (17 s here).
+- **The cause is not measured.** The VM ran with quickemu's default `-cpu host,…,hv_passthrough`; whether an explicit
+  list of Hyper-V flags avoids the hang was not tried. Until it is, a restart inside the guest (an update, an
+  installer that asks for one) needs somebody to look at the VM afterwards.
+
+Measured 2026-12-09 on a Windows 11 VM (Hungarian build 26300.10248 after the update), QEMU 7.0.0 with KVM, started
+by quickemu 4.9.9 on an Ubuntu 22.04 host.
+
 ## Still to write
 
 The session that drives the Windows test box fills this page from its measurements: permission prompts,
