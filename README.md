@@ -115,6 +115,13 @@ célgépre `desktape unpair <név>`, utána a célgépen a [visszaállítás lé
 Részletesen: [használati útmutató](docs/user-guide.md) (angolul), [hibaelhárítás](TROUBLESHOOTING.md) (magyarul és
 angolul), [amit mértünk](docs/MEASURED.md).
 
+### Nyílt forráskód, ingyen; segítünk, ha kéred
+
+Ez a modul nyílt forráskódú (MIT, lásd [LICENSE](LICENSE)): ingyen letöltheted, használhatod, viheted.
+Ha segítség kell, fizetősen vállaljuk: beüzemelés, testreszabás, a cégedre készített modul, betanítás:
+[itline.hu](https://www.itline.hu/).
+A Claude-pluginhoz fizetős Claude-előfizetés kell (Pro, Max, Team vagy magasabb).
+
 ## In English
 
 **Control desktop programs that have no API.** An AI agent works out the clicks and typing once and keeps them
@@ -320,6 +327,13 @@ How desktape relates to VHS, Playwright, Cua Driver, OpenAdapt, Terminator and o
 ## Contributing
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+## Open source and free; paid help if you want it
+
+This module is open source (MIT, see [LICENSE](LICENSE)): free to download, use and take with you.
+We offer paid help: setup, customisation, a module built for your firm, training:
+[itline.hu](https://www.itline.hu/).
+The Claude plugin needs a paid Claude plan (Pro, Max, Team or higher).
 
 ## License
 
